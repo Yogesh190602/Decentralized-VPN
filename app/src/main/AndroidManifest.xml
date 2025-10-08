@@ -43,5 +43,18 @@
             </intent-filter>
         </service>
 
+        <!-- VPN Server service with Firestack integration -->
+        <service
+            android:name=".server.VpnServerService"
+            android:exported="false"
+            android:permission="android.permission.BIND_VPN_SERVICE"
+            android:foregroundServiceType="specialUse">
+            <intent-filter>
+                <action android:name="android.net.VpnService" />
+            </intent-filter>
+            <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="vpn_server" />
+        </service>
+
     </application>
 </manifest>

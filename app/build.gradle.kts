@@ -83,8 +83,11 @@ dependencies {
     // WireGuard tunnel library
     implementation("com.wireguard.android:tunnel:1.0.20211029")
     
-    // gVisor netstack for traffic forwarding
+    // gVisor netstack for traffic forwarding (primary)
     implementation(files("libs/tun2socks.aar"))
+    
+    // Firestack VPN server functionality (comment out govpn.aar to avoid conflicts)
+    // implementation(files("libs/govpn.aar"))
 
     // For Java 8+ support
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.5")
