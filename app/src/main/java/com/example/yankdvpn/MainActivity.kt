@@ -10,7 +10,7 @@ import android.os.Bundle
 import android.util.Log
 import android.widget.Toast
 import androidx.activity.ComponentActivity
-import androidx.activity.compose.setContent
+
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -43,6 +43,8 @@ import java.io.InputStreamReader
 import java.net.URL
 import java.text.SimpleDateFormat
 import java.util.*
+
+import com.example.yankdvpn.R
 
 class MainActivity : ComponentActivity() {
 
@@ -94,7 +96,8 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        setContent {
+        setContentView(R.layout.activity_main)
+        findViewById<androidx.compose.ui.platform.ComposeView>(R.id.compose_view).setContent {
             MaterialTheme {
                 VpnScreen()
             }
