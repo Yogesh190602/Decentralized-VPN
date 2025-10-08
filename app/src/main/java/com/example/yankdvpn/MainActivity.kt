@@ -25,6 +25,9 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.lifecycleScope
 import com.example.yankdvpn.networking.GvisorNetworkForwarder
 import com.example.yankdvpn.networking.NetworkStats
+import com.example.yankdvpn.server.VpnServerManager
+import com.example.yankdvpn.server.ServerIntegration
+import com.example.yankdvpn.server.ServerStats
 import com.wireguard.android.backend.Backend
 import com.wireguard.android.backend.GoBackend
 import com.wireguard.android.backend.Tunnel
@@ -61,6 +64,12 @@ class MainActivity : ComponentActivity() {
     private var netstackBytesForwarded by mutableStateOf(0L)
     private var netstackPacketsProcessed by mutableStateOf(0L)
     private var netstackActiveConnections by mutableStateOf(0)
+    
+    // Server functionality
+    private var vpnServerManager: VpnServerManager? = null
+    private var serverActive by mutableStateOf(false)
+    private var serverStats by mutableStateOf<ServerStats?>(null)
+    private var serverMode by mutableStateOf(VpnServerManager.ServerMode.NONE)
 
     // FIXED: Use real WireGuard-Go key pairs
     private var myKeyPair: KeyPair? = null
@@ -92,6 +101,18 @@ class MainActivity : ComponentActivity() {
         }
 
         setupWireGuard()
+        setupServerManager()
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        // Clean up server manager
+        vpnServerManager?.cleanup()
+        vpnServerManager = null
+        
+        // Clean up gVisor forwarder
+        gvisorForwarder?.cleanup()
+        gvisorForwarder = null
     }
 
     private fun setupWireGuard() {
@@ -113,6 +134,21 @@ class MainActivity : ComponentActivity() {
                 withContext(Dispatchers.Main) {
                     showToast("Setup failed: ${e.message}")
                 }
+            }
+        }
+    }
+    
+    private fun setupServerManager() {
+        // Initialize server manager for server functionality
+        vpnServerManager = ServerIntegration.createServerManager(this) { stats ->
+            serverStats = stats
+            serverActive = stats.isActive
+            serverMode = if (stats.isServerMode) {
+                VpnServerManager.ServerMode.VPN_SERVER
+            } else if (stats.isExitNodeMode) {
+                VpnServerManager.ServerMode.EXIT_NODE
+            } else {
+                VpnServerManager.ServerMode.NONE
             }
         }
     }
@@ -241,6 +277,35 @@ class MainActivity : ComponentActivity() {
                 ) {
                     Text("📱 CLIENT MODE", fontSize = 16.sp, fontWeight = FontWeight.Bold)
                 }
+
+                Spacer(modifier = Modifier.height(12.dp))
+
+                // Server Mode (Firestack-based)
+                Button(
+                    onClick = { onModeSelected("server") },
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.tertiary),
+                    modifier = Modifier.fillMaxWidth().height(48.dp)
+                ) {
+                    Text("🔧 VPN SERVER MODE", fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                }
+
+                Spacer(modifier = Modifier.height(12.dp))
+
+                // Exit Node Server Mode
+                Button(
+                    onClick = { onModeSelected("exitserver") },
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+                    modifier = Modifier.fillMaxWidth().height(48.dp)
+                ) {
+                    Text("🚀 EXIT NODE SERVER", fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                }
+                
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    "Server modes use Firestack for advanced networking",
+                    fontSize = 12.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
         }
     }
@@ -283,10 +348,11 @@ class MainActivity : ComponentActivity() {
 
                 Spacer(modifier = Modifier.height(16.dp))
 
-                if (selectedMode == "exit") {
-                    ExitNodeSetup()
-                } else {
-                    ClientSetup()
+                when (selectedMode) {
+                    "exit" -> ExitNodeSetup()
+                    "client" -> ClientSetup()
+                    "server" -> ServerSetup()
+                    "exitserver" -> ExitServerSetup()
                 }
             }
         }
@@ -518,6 +584,23 @@ class MainActivity : ComponentActivity() {
                                 Text("gVisor Netstack:", fontSize = 13.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.secondary)
                                 Text("Data Forwarded: ${formatBytes(netstackBytesForwarded)}", fontSize = 11.sp)
                                 Text("Packets: $netstackPacketsProcessed | Connections: $netstackActiveConnections", fontSize = 11.sp)
+                            }
+                        } else if (selectedMode == "server" || selectedMode == "exitserver") {
+                            // Server mode status
+                            Text("${if (selectedMode == "server") "VPN Server" else "Exit Node Server"} Status:", fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                            serverStats?.let { stats ->
+                                Text("Connected Clients: ${stats.connectedClients}", fontSize = 12.sp)
+                                Text("Data Forwarded: ${formatBytes(stats.bytesForwarded)}", fontSize = 12.sp)
+                                
+                                stats.gvisorStats?.let { gvisor ->
+                                    Spacer(modifier = Modifier.height(8.dp))
+                                    Text("Firestack + gVisor:", fontSize = 13.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.tertiary)
+                                    Text("Advanced Networking: ${formatBytes(gvisor.bytesForwarded)}", fontSize = 11.sp)
+                                    Text("Packets: ${gvisor.packetsProcessed} | Connections: ${gvisor.activeConnections}", fontSize = 11.sp)
+                                }
+                            } ?: run {
+                                Text("Server Active: ${if (serverActive) "✅" else "❌"}", fontSize = 12.sp)
+                                Text("Mode: ${ServerIntegration.getServerModeDisplayName(serverMode)}", fontSize = 12.sp)
                             }
                         } else {
                             Text("Client Status:", fontSize = 14.sp, fontWeight = FontWeight.Medium)
@@ -812,6 +895,73 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    // New server functionality
+    private fun startVpnServer() {
+        lifecycleScope.launch(Dispatchers.IO) {
+            try {
+                withContext(Dispatchers.Main) {
+                    showToast("Starting Firestack VPN Server...")
+                    isConnected = true
+                    showSetup = false
+                }
+
+                // Start VPN server using server manager
+                val success = vpnServerManager?.startVpnServer() ?: false
+                
+                withContext(Dispatchers.Main) {
+                    if (success) {
+                        showToast("✅ VPN Server started successfully!")
+                        serverActive = true
+                    } else {
+                        showToast("❌ Failed to start VPN server")
+                        isConnected = false
+                        showSetup = true
+                    }
+                }
+
+            } catch (e: Exception) {
+                withContext(Dispatchers.Main) {
+                    showToast("VPN Server failed: ${e.message}")
+                    isConnected = false
+                    showSetup = true
+                }
+            }
+        }
+    }
+    
+    private fun startExitNodeServer() {
+        lifecycleScope.launch(Dispatchers.IO) {
+            try {
+                withContext(Dispatchers.Main) {
+                    showToast("Starting Firestack Exit Node Server...")
+                    isConnected = true
+                    showSetup = false
+                }
+
+                // Start exit node server using server manager
+                val success = vpnServerManager?.startExitNode() ?: false
+                
+                withContext(Dispatchers.Main) {
+                    if (success) {
+                        showToast("✅ Exit Node Server started successfully!")
+                        serverActive = true
+                    } else {
+                        showToast("❌ Failed to start exit node server")
+                        isConnected = false
+                        showSetup = true
+                    }
+                }
+
+            } catch (e: Exception) {
+                withContext(Dispatchers.Main) {
+                    showToast("Exit Node Server failed: ${e.message}")
+                    isConnected = false
+                    showSetup = true
+                }
+            }
+        }
+    }
+
     // FIXED: Exit Node Config with proper IPv6 settings
     private fun getExitNodeConfig(): String {
         return """
@@ -938,6 +1088,78 @@ class MainActivity : ComponentActivity() {
                 netstackActiveConnections = 0
             }
         }
+    }
+
+    @Composable
+    fun ServerSetup() {
+        Text("VPN Server Configuration:", fontSize = 14.sp, fontWeight = FontWeight.Medium)
+        Text("Using Firestack for advanced server functionality", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Spacer(modifier = Modifier.height(8.dp))
+
+        // Server configuration info
+        Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer)) {
+            Column(modifier = Modifier.padding(12.dp)) {
+                Text("Server Settings:", fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                Text("• Network: 10.0.0.0/24", fontSize = 11.sp)
+                Text("• Server IP: 10.0.0.1", fontSize = 11.sp)
+                Text("• DNS: 8.8.8.8, 1.1.1.1", fontSize = 11.sp)
+                Text("• Features: Traffic forwarding, Client management", fontSize = 11.sp)
+            }
+        }
+
+        Spacer(modifier = Modifier.height(16.dp))
+
+        // Start VPN Server Button
+        Button(
+            onClick = { startVpnServer() },
+            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.tertiary),
+            modifier = Modifier.fillMaxWidth().height(48.dp)
+        ) {
+            Text("🔧 START VPN SERVER", fontSize = 16.sp, fontWeight = FontWeight.Bold)
+        }
+
+        Spacer(modifier = Modifier.height(8.dp))
+        Text(
+            "Starts a Firestack-based VPN server with advanced networking capabilities",
+            fontSize = 11.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+
+    @Composable
+    fun ExitServerSetup() {
+        Text("Exit Node Server Configuration:", fontSize = 14.sp, fontWeight = FontWeight.Medium)
+        Text("Using Firestack for high-performance exit node", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Spacer(modifier = Modifier.height(8.dp))
+
+        // Exit server configuration info
+        Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)) {
+            Column(modifier = Modifier.padding(12.dp)) {
+                Text("Exit Server Settings:", fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                Text("• Network: 10.8.0.0/24", fontSize = 11.sp)
+                Text("• Server IP: 10.8.0.1", fontSize = 11.sp)
+                Text("• WireGuard Port: 51820", fontSize = 11.sp)
+                Text("• Features: Internet routing, NAT traversal", fontSize = 11.sp)
+            }
+        }
+
+        Spacer(modifier = Modifier.height(16.dp))
+
+        // Start Exit Node Server Button
+        Button(
+            onClick = { startExitNodeServer() },
+            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+            modifier = Modifier.fillMaxWidth().height(48.dp)
+        ) {
+            Text("🚀 START EXIT NODE SERVER", fontSize = 16.sp, fontWeight = FontWeight.Bold)
+        }
+
+        Spacer(modifier = Modifier.height(8.dp))
+        Text(
+            "Starts a Firestack-based exit node server for internet traffic routing",
+            fontSize = 11.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
     }
 
     private fun showToast(message: String) {
