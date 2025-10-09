@@ -83,10 +83,11 @@ dependencies {
     // WireGuard tunnel library
     implementation("com.wireguard.android:tunnel:1.0.20211029")
     
-    // gVisor netstack for traffic forwarding (primary)
+    // PRIMARY: tun2socks.aar for gVisor netstack and traffic forwarding
     implementation(files("libs/tun2socks.aar"))
     
-    // Firestack VPN server functionality (comment out govpn.aar to avoid conflicts)
+    // Enhanced VPN server functionality (Firestack integration)
+    // Comment out if conflicts arise with tun2socks
     // implementation(files("libs/govpn.aar"))
 
     // For Java 8+ support
@@ -97,5 +98,9 @@ dependencies {
     implementation("com.google.android.material:material:1.10.0")
     implementation("androidx.constraintlayout:constraintlayout:2.1.4")
     implementation("androidx.lifecycle:lifecycle-viewmodel-ktx:2.7.0")
+    
+    // Networking support for NAT traversal
+    implementation("com.squareup.okhttp3:okhttp:4.12.0")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.7.3")
 }
     

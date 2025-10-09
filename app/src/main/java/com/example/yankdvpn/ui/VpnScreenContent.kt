@@ -37,9 +37,14 @@ fun VpnScreenContent(viewModel: VpnViewModel) {
 
             // Title
             Text(
-                text = "WireGuard-Go Mobile VPN",
-                fontSize = 18.sp,
+                text = "Decentralized VPN",
+                fontSize = 20.sp,
                 fontWeight = FontWeight.Bold
+            )
+            Text(
+                text = "tun2socks + WireGuard-Go + gVisor",
+                fontSize = 12.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
 
             // Mode Selection
@@ -48,7 +53,7 @@ fun VpnScreenContent(viewModel: VpnViewModel) {
                     viewModel.selectedMode = mode
                     viewModel.generateKeysForMode(mode)
                     viewModel.showSetup = true
-                    status = "${mode.capitalize()} Mode - Configure"
+                    status = "${mode.replaceFirstChar { it.uppercase() }} Mode - Configure"
                 }
             } else if (viewModel.showSetup) {
                 // Mode Setup Card
@@ -98,55 +103,50 @@ fun VpnScreenContent(viewModel: VpnViewModel) {
 @Composable
 fun ModeSelectionCard(onModeSelected: (String) -> Unit) {
     Card(modifier = Modifier.fillMaxWidth()) {
-        Column(modifier = Modifier.padding(16.dp)) {
-            Text("Choose VPN Mode:", fontSize = 16.sp, fontWeight = FontWeight.Medium)
-            Spacer(modifier = Modifier.height(16.dp))
+        Column(modifier = Modifier.padding(24.dp)) {
+            Text(
+                "Decentralized VPN with tun2socks", 
+                fontSize = 18.sp, 
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.padding(bottom = 8.dp)
+            )
+            Text(
+                "Powered by WireGuard-Go + gVisor Netstack + NAT Traversal",
+                fontSize = 12.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(bottom = 24.dp)
+            )
 
-            // Exit Node Mode
-            Button(
-                onClick = { onModeSelected("exit") },
-                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondary),
-                modifier = Modifier.fillMaxWidth().height(48.dp)
-            ) {
-                Text("🌐 EXIT NODE MODE", fontSize = 16.sp, fontWeight = FontWeight.Bold)
-            }
-
-            Spacer(modifier = Modifier.height(12.dp))
-
-            // Client Mode
-            Button(
-                onClick = { onModeSelected("client") },
-                modifier = Modifier.fillMaxWidth().height(48.dp)
-            ) {
-                Text("📱 CLIENT MODE", fontSize = 16.sp, fontWeight = FontWeight.Bold)
-            }
-
-            Spacer(modifier = Modifier.height(12.dp))
-
-            // Server Mode (Firestack-based)
+            // Server Mode - Comprehensive server functionality
             Button(
                 onClick = { onModeSelected("server") },
-                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.tertiary),
-                modifier = Modifier.fillMaxWidth().height(48.dp)
+                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
+                modifier = Modifier.fillMaxWidth().height(64.dp)
             ) {
-                Text("🔧 VPN SERVER MODE", fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text("🚀 SERVER MODE", fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                    Text("tun2socks + Exit Node + NAT Traversal", fontSize = 11.sp)
+                }
             }
 
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(16.dp))
 
-            // Exit Node Server Mode with NAT Traversal
+            // Client Mode - Connect to any server
             Button(
-                onClick = { onModeSelected("exitserver") },
-                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
-                modifier = Modifier.fillMaxWidth().height(48.dp)
+                onClick = { onModeSelected("client") },
+                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondary),
+                modifier = Modifier.fillMaxWidth().height(64.dp)
             ) {
-                Text("🚀 EXIT NODE + NAT TRAVERSAL", fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text("📱 CLIENT MODE", fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                    Text("Connect to VPN servers with enhanced routing", fontSize = 11.sp)
+                }
             }
             
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(16.dp))
             Text(
-                "Server modes use Firestack for advanced networking",
-                fontSize = 12.sp,
+                "✨ Features: WireGuard tunneling, gVisor packet processing, NAT traversal, traffic optimization with tun2socks.aar",
+                fontSize = 11.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
@@ -158,7 +158,7 @@ fun ModeSetupCard(viewModel: VpnViewModel) {
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(16.dp)) {
             Text(
-                "${viewModel.selectedMode.capitalize()} Mode Setup",
+                "${viewModel.selectedMode.replaceFirstChar { it.uppercase() }} Mode Setup",
                 fontSize = 16.sp,
                 fontWeight = FontWeight.Bold,
                 color = if (viewModel.selectedMode == "exit") MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.primary
@@ -192,179 +192,85 @@ fun ModeSetupCard(viewModel: VpnViewModel) {
             Spacer(modifier = Modifier.height(16.dp))
 
             when (viewModel.selectedMode) {
-                "exit" -> ExitNodeSetup(viewModel)
                 "client" -> ClientSetup(viewModel)
                 "server" -> ServerSetup(viewModel)
-                "exitserver" -> ExitServerSetup(viewModel)
             }
         }
     }
 }
 
+
 @Composable
-fun ExitNodeSetup(viewModel: VpnViewModel) {
-    Text("Exit Node Configuration:", fontSize = 14.sp, fontWeight = FontWeight.Medium)
-    Spacer(modifier = Modifier.height(8.dp))
-
-    // Show IPv4 address
-    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)) {
-        Column(modifier = Modifier.padding(12.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text("Your IPv4 Address (Share This):", fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                    Text(viewModel.publicIPv4, fontSize = 11.sp)
-                }
-                TextButton(onClick = { viewModel.copyToClipboard(viewModel.publicIPv4, "Your IPv4 Address") }) {
-                    Text("Copy")
-                }
-            }
-        }
-    }
-
+fun ClientSetup(viewModel: VpnViewModel) {
+    Text("Client Mode Configuration:", fontSize = 16.sp, fontWeight = FontWeight.Bold)
+    Text("Connect to any VPN server with enhanced routing", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
     Spacer(modifier = Modifier.height(12.dp))
 
-    // Show IPv6 address
+    // Client info
     Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)) {
-        Column(modifier = Modifier.padding(12.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+        Column(modifier = Modifier.padding(16.dp)) {
+            Text("Client Features:", fontSize = 14.sp, fontWeight = FontWeight.Bold)
+            Text("⚡ gVisor Netstack (tun2socks.aar)", fontSize = 12.sp)
+            Text("🔄 NAT Traversal Support", fontSize = 12.sp)
+            Text("🛡️ Traffic Optimization", fontSize = 12.sp)
+            Text("📡 WireGuard-Go Protocol", fontSize = 12.sp)
+            
+            Spacer(modifier = Modifier.height(8.dp))
+            HorizontalDivider()
+            Spacer(modifier = Modifier.height(8.dp))
+            
+            Text("Your Public Key (share with server):", fontSize = 12.sp, fontWeight = FontWeight.Medium)
+            Text(viewModel.myPublicKey.take(32) + "...", fontSize = 10.sp)
+            TextButton(
+                onClick = { viewModel.copyToClipboard(viewModel.myPublicKey, "Your Public Key") },
+                modifier = Modifier.padding(top = 4.dp)
             ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text("Your Local IPv4 Address (for LAN):", fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                    Text(viewModel.localIPv4, fontSize = 11.sp)
-                }
-                TextButton(onClick = { viewModel.copyToClipboard(viewModel.localIPv4, "Your Local IPv4 Address") }) {
-                    Text("Copy")
-                }
+                Text("Copy Public Key")
             }
-        }
-    }
-
-    Spacer(modifier = Modifier.height(12.dp))
-
-    // Show IPv6 address
-    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)) {
-        Column(modifier = Modifier.padding(12.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text("Your IPv6 Address (Share This):", fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                    Text(viewModel.publicIPv6, fontSize = 11.sp)
-                }
-                TextButton(onClick = { viewModel.copyToClipboard(viewModel.publicIPv6, "Your IPv6 Address") }) {
-                    Text("Copy")
-                }
-            }
-        }
-    }
-
-    Spacer(modifier = Modifier.height(12.dp))
-
-    // Client Public Key Input
-    OutlinedTextField(
-        value = viewModel.peerPublicKey,
-        onValueChange = { viewModel.peerPublicKey = it },
-        label = { Text("Client's Public Key") },
-        placeholder = { Text("Paste client's public key here") },
-        modifier = Modifier.fillMaxWidth()
-    )
-
-    Spacer(modifier = Modifier.height(8.dp))
-
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceEvenly
-    ) {
-        TextButton(
-            onClick = {
-                viewModel.pasteFromClipboard { text ->
-                    viewModel.peerPublicKey = text
-                    viewModel.showToast("Client public key pasted")
-                }
-            }
-        ) {
-            Text("Paste Key")
-        }
-        TextButton(onClick = { viewModel.peerPublicKey = "" }) {
-            Text("Clear")
         }
     }
 
     Spacer(modifier = Modifier.height(16.dp))
 
-    // Start Exit Node Button with NAT Traversal
-    Button(
-        onClick = { viewModel.startExitNode() },
-        enabled = viewModel.peerPublicKey.isNotEmpty() && viewModel.isValidWireGuardKey(viewModel.peerPublicKey),
-        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondary),
-        modifier = Modifier.fillMaxWidth().height(48.dp)
-    ) {
-        Text("🌐 START EXIT NODE + NAT", fontSize = 16.sp, fontWeight = FontWeight.Bold)
-    }
-
-    if (viewModel.peerPublicKey.isEmpty()) {
-        Text(
-            "⚠️ Need client's public key to start",
-            fontSize = 12.sp,
-            color = MaterialTheme.colorScheme.error,
-            modifier = Modifier.padding(top = 8.dp)
-        )
-    } else if (!viewModel.isValidWireGuardKey(viewModel.peerPublicKey)) {
-        Text(
-            "⚠️ Invalid WireGuard key format",
-            fontSize = 12.sp,
-            color = MaterialTheme.colorScheme.error,
-            modifier = Modifier.padding(top = 8.dp)
-        )
-    }
-}
-
-@Composable
-fun ClientSetup(viewModel: VpnViewModel) {
-    Text("Client Configuration:", fontSize = 14.sp, fontWeight = FontWeight.Medium)
+    // Server connection details
+    Text("Server Connection Details:", fontSize = 14.sp, fontWeight = FontWeight.Medium)
     Spacer(modifier = Modifier.height(8.dp))
 
-    // Exit Node Public Key Input
+    // Server Public Key Input
     OutlinedTextField(
         value = viewModel.peerPublicKey,
         onValueChange = { viewModel.peerPublicKey = it },
-        label = { Text("Exit Node's Public Key") },
-        placeholder = { Text("Paste exit node's public key here") },
-        modifier = Modifier.fillMaxWidth()
+        label = { Text("Server Public Key *") },
+        placeholder = { Text("Paste server's public key here") },
+        modifier = Modifier.fillMaxWidth(),
+        isError = viewModel.peerPublicKey.isNotEmpty() && !viewModel.isValidWireGuardKey(viewModel.peerPublicKey)
     )
 
     Spacer(modifier = Modifier.height(8.dp))
 
-    // Exit Node IPv6 Input
-    OutlinedTextField(
-        value = viewModel.peerIPv6Address,
-        onValueChange = { viewModel.peerIPv6Address = it },
-        label = { Text("Exit Node's IPv6 Address (Optional)") },
-        placeholder = { Text("Paste exit node's IPv6 here") },
-        modifier = Modifier.fillMaxWidth()
-    )
-
-    Spacer(modifier = Modifier.height(8.dp))
-
-    // Exit Node IPv4 Input
+    // Server IP Address (prefer IPv4 for simplicity)
     OutlinedTextField(
         value = viewModel.peerIPv4Address,
         onValueChange = { viewModel.peerIPv4Address = it },
-        label = { Text("Exit Node's IPv4 Address (Optional)") },
-        placeholder = { Text("Paste exit node's IPv4 here") },
-        modifier = Modifier.fillMaxWidth()
+        label = { Text("Server IP Address *") },
+        placeholder = { Text("e.g., 192.168.1.100 or public IP") },
+        modifier = Modifier.fillMaxWidth(),
+        isError = viewModel.peerIPv4Address.isNotEmpty() && !viewModel.isValidIPv4(viewModel.peerIPv4Address)
     )
 
     Spacer(modifier = Modifier.height(8.dp))
+
+    // Optional IPv6 for advanced users
+    OutlinedTextField(
+        value = viewModel.peerIPv6Address,
+        onValueChange = { viewModel.peerIPv6Address = it },
+        label = { Text("Server IPv6 Address (Optional)") },
+        placeholder = { Text("Leave empty if using IPv4") },
+        modifier = Modifier.fillMaxWidth(),
+        isError = viewModel.peerIPv6Address.isNotEmpty() && !viewModel.isValidIPv6(viewModel.peerIPv6Address)
+    )
+
+    Spacer(modifier = Modifier.height(12.dp))
 
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -373,71 +279,79 @@ fun ClientSetup(viewModel: VpnViewModel) {
         TextButton(
             onClick = {
                 viewModel.pasteFromClipboard { text ->
-                    if (text.contains(":")) {
-                        viewModel.peerIPv6Address = text
-                        viewModel.showToast("IPv6 pasted")
-                    } else if (text.contains(".")) {
-                        viewModel.peerIPv4Address = text
-                        viewModel.showToast("IPv4 pasted")
-                    } else if (viewModel.isValidWireGuardKey(text)) {
-                        viewModel.peerPublicKey = text
-                        viewModel.showToast("Public key pasted")
+                    when {
+                        text.contains(":") && text.count { it == ':' } >= 2 -> {
+                            viewModel.peerIPv6Address = text
+                            viewModel.showToast("IPv6 address pasted")
+                        }
+                        text.contains(".") && text.split(".").size == 4 -> {
+                            viewModel.peerIPv4Address = text
+                            viewModel.showToast("IPv4 address pasted")
+                        }
+                        viewModel.isValidWireGuardKey(text) -> {
+                            viewModel.peerPublicKey = text
+                            viewModel.showToast("Public key pasted")
+                        }
+                        else -> {
+                            viewModel.showToast("Invalid format - paste public key or IP address")
+                        }
                     }
                 }
             }
         ) {
-            Text("Paste")
+            Text("📋 Smart Paste")
         }
         TextButton(
             onClick = {
                 viewModel.peerPublicKey = ""
                 viewModel.peerIPv4Address = ""
                 viewModel.peerIPv6Address = ""
+                viewModel.showToast("Fields cleared")
             }
         ) {
-            Text("Clear All")
+            Text("🗑️ Clear All")
         }
     }
 
     Spacer(modifier = Modifier.height(16.dp))
 
     // Connect Button
+    val canConnect = viewModel.peerPublicKey.isNotEmpty() && 
+                    viewModel.isValidWireGuardKey(viewModel.peerPublicKey) && 
+                    ((viewModel.peerIPv4Address.isNotEmpty() && viewModel.isValidIPv4(viewModel.peerIPv4Address)) ||
+                     (viewModel.peerIPv6Address.isNotEmpty() && viewModel.isValidIPv6(viewModel.peerIPv6Address)))
+
     Button(
         onClick = { viewModel.connectToExitNode() },
-        enabled = viewModel.peerPublicKey.isNotEmpty() && (viewModel.peerIPv4Address.isNotEmpty() || viewModel.peerIPv6Address.isNotEmpty()) &&
-                viewModel.isValidWireGuardKey(viewModel.peerPublicKey) && (viewModel.peerIPv4Address.isEmpty() || viewModel.isValidIPv4(viewModel.peerIPv4Address)) && (viewModel.peerIPv6Address.isEmpty() || viewModel.isValidIPv6(viewModel.peerIPv6Address)),
-        modifier = Modifier.fillMaxWidth().height(48.dp)
+        enabled = canConnect,
+        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondary),
+        modifier = Modifier.fillMaxWidth().height(56.dp)
     ) {
-        Text("📱 CONNECT TO EXIT NODE", fontSize = 16.sp, fontWeight = FontWeight.Bold)
+        Text("📱 CONNECT TO SERVER", fontSize = 18.sp, fontWeight = FontWeight.Bold)
     }
 
-    if (viewModel.peerPublicKey.isEmpty() || (viewModel.peerIPv4Address.isEmpty() && viewModel.peerIPv6Address.isEmpty())) {
+    Spacer(modifier = Modifier.height(8.dp))
+    
+    if (!canConnect) {
+        val errorMessage = when {
+            viewModel.peerPublicKey.isEmpty() -> "⚠️ Server public key required"
+            !viewModel.isValidWireGuardKey(viewModel.peerPublicKey) -> "⚠️ Invalid public key format"
+            viewModel.peerIPv4Address.isEmpty() && viewModel.peerIPv6Address.isEmpty() -> "⚠️ Server IP address required"
+            viewModel.peerIPv4Address.isNotEmpty() && !viewModel.isValidIPv4(viewModel.peerIPv4Address) -> "⚠️ Invalid IPv4 address"
+            viewModel.peerIPv6Address.isNotEmpty() && !viewModel.isValidIPv6(viewModel.peerIPv6Address) -> "⚠️ Invalid IPv6 address"
+            else -> "⚠️ Please check your inputs"
+        }
         Text(
-            "⚠️ Need exit node's public key and an IP address (IPv4 or IPv6)",
+            errorMessage,
             fontSize = 12.sp,
             color = MaterialTheme.colorScheme.error,
-            modifier = Modifier.padding(top = 8.dp)
+            modifier = Modifier.padding(top = 4.dp)
         )
-    } else if (!viewModel.isValidWireGuardKey(viewModel.peerPublicKey)) {
+    } else {
         Text(
-            "⚠️ Invalid WireGuard key format",
-            fontSize = 12.sp,
-            color = MaterialTheme.colorScheme.error,
-            modifier = Modifier.padding(top = 8.dp)
-        )
-    } else if (viewModel.peerIPv4Address.isNotEmpty() && !viewModel.isValidIPv4(viewModel.peerIPv4Address)) {
-        Text(
-            "⚠️ Invalid IPv4 address format",
-            fontSize = 12.sp,
-            color = MaterialTheme.colorScheme.error,
-            modifier = Modifier.padding(top = 8.dp)
-        )
-    } else if (viewModel.peerIPv6Address.isNotEmpty() && !viewModel.isValidIPv6(viewModel.peerIPv6Address)) {
-        Text(
-            "⚠️ Invalid IPv6 address format",
-            fontSize = 12.sp,
-            color = MaterialTheme.colorScheme.error,
-            modifier = Modifier.padding(top = 8.dp)
+            "Ready to connect with gVisor netstack and NAT traversal",
+            fontSize = 11.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
         )
     }
 }
@@ -464,12 +378,12 @@ fun StatusCard(viewModel: VpnViewModel, status: String) {
                 Text(
                     text = if (viewModel.handshakeSuccess) {
                         when {
-                            viewModel.selectedMode == "exit" || viewModel.selectedMode == "exitserver" -> 
-                                "✅ Exit Node + NAT Traversal + gVisor Active!"
+                            viewModel.selectedMode == "server" -> 
+                                "✅ Server Mode Active: Exit Node + NAT + tun2socks!"
                             viewModel.netstackActive -> 
-                                "✅ WireGuard-Go + gVisor Netstack - Advanced Traffic Forwarding!"
+                                "✅ Client Connected: WireGuard + gVisor Netstack!"
                             else -> 
-                                "✅ WireGuard-Go tunnel connected across networks!"
+                                "✅ VPN tunnel connected!"
                         }
                     } else "⚠️ Tunnel UP but handshake failed - checking connectivity...",
                     fontSize = 12.sp,
@@ -482,14 +396,14 @@ fun StatusCard(viewModel: VpnViewModel, status: String) {
                     HorizontalDivider()
                     Spacer(modifier = Modifier.height(8.dp))
 
-                    if (viewModel.selectedMode == "exit") {
-                        Text("Exit Node Status:", fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                    if (viewModel.selectedMode == "server") {
+                        Text("Server Status:", fontSize = 14.sp, fontWeight = FontWeight.Medium)
                         Text("Connected Clients: ${viewModel.connectedClients}", fontSize = 12.sp)
                         Text("Last Handshake: ${viewModel.lastHandshakeTime}", fontSize = 12.sp)
                         
                         if (viewModel.netstackActive) {
                             Spacer(modifier = Modifier.height(8.dp))
-                            Text("gVisor Netstack:", fontSize = 13.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.secondary)
+                            Text("tun2socks + gVisor:", fontSize = 13.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.primary)
                             Text("Data Forwarded: ${viewModel.formatBytes(viewModel.netstackBytesForwarded)}", fontSize = 11.sp)
                             Text("Packets: ${viewModel.netstackPacketsProcessed} | Connections: ${viewModel.netstackActiveConnections}", fontSize = 11.sp)
                             
@@ -499,22 +413,13 @@ fun StatusCard(viewModel: VpnViewModel, status: String) {
                                 Text("Type: ${viewModel.natType} | External: ${viewModel.externalIP}:${viewModel.externalPort}", fontSize = 11.sp)
                             }
                         }
-                    } else if (viewModel.selectedMode == "server" || viewModel.selectedMode == "exitserver") {
-                        // Server mode status
-                        Text("${if (viewModel.selectedMode == "server") "VPN Server" else "Exit Node Server"} Status:", fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                        
+                        // Server stats
                         viewModel.serverStats?.let { stats ->
-                            Text("Connected Clients: ${stats.connectedClients}", fontSize = 12.sp)
-                            Text("Data Forwarded: ${viewModel.formatBytes(stats.bytesForwarded)}", fontSize = 12.sp)
-                            
-                            stats.gvisorStats?.let { gvisor ->
-                                Spacer(modifier = Modifier.height(8.dp))
-                                Text("Firestack + gVisor:", fontSize = 13.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.tertiary)
-                                Text("Advanced Networking: ${viewModel.formatBytes(gvisor.bytesForwarded)}", fontSize = 11.sp)
-                                Text("Packets: ${gvisor.packetsProcessed} | Connections: ${gvisor.activeConnections}", fontSize = 11.sp)
-                            }
-                        } ?: run {
-                            Text("Server Active: ${if (viewModel.serverActive) "✅" else "❌"}", fontSize = 12.sp)
-                            Text("Mode: ${ServerIntegration.getServerModeDisplayName(viewModel.serverMode)}", fontSize = 12.sp)
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Text("Server Performance:", fontSize = 13.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.secondary)
+                            Text("Total Clients: ${stats.connectedClients}", fontSize = 11.sp)
+                            Text("Server Data: ${viewModel.formatBytes(stats.bytesForwarded)}", fontSize = 11.sp)
                         }
                     } else {
                         Text("Client Status:", fontSize = 14.sp, fontWeight = FontWeight.Medium)
@@ -556,73 +461,104 @@ fun StatusCard(viewModel: VpnViewModel, status: String) {
 
 @Composable
 fun ServerSetup(viewModel: VpnViewModel) {
-    Text("VPN Server Configuration:", fontSize = 14.sp, fontWeight = FontWeight.Medium)
-    Text("Using Firestack for advanced server functionality", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    Spacer(modifier = Modifier.height(8.dp))
+    Text("Server Mode Configuration:", fontSize = 16.sp, fontWeight = FontWeight.Bold)
+    Text("Complete VPN server with exit node, NAT traversal, and tun2socks", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Spacer(modifier = Modifier.height(12.dp))
 
     // Server configuration info
-    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer)) {
-        Column(modifier = Modifier.padding(12.dp)) {
-            Text("Server Settings:", fontSize = 13.sp, fontWeight = FontWeight.Bold)
-            Text("• Network: 10.0.0.0/24", fontSize = 11.sp)
-            Text("• Server IP: 10.0.0.1", fontSize = 11.sp)
-            Text("• DNS: 8.8.8.8, 1.1.1.1", fontSize = 11.sp)
-            Text("• Features: Traffic forwarding, Client management", fontSize = 11.sp)
-        }
-    }
-
-    Spacer(modifier = Modifier.height(16.dp))
-
-    // Start VPN Server Button
-    Button(
-        onClick = { viewModel.startVpnServer() },
-        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.tertiary),
-        modifier = Modifier.fillMaxWidth().height(48.dp)
-    ) {
-        Text("🔧 START VPN SERVER", fontSize = 16.sp, fontWeight = FontWeight.Bold)
-    }
-
-    Spacer(modifier = Modifier.height(8.dp))
-    Text(
-        "Starts a Firestack-based VPN server with advanced networking capabilities",
-        fontSize = 11.sp,
-        color = MaterialTheme.colorScheme.onSurfaceVariant
-    )
-}
-
-@Composable
-fun ExitServerSetup(viewModel: VpnViewModel) {
-    Text("Exit Node Server Configuration:", fontSize = 14.sp, fontWeight = FontWeight.Medium)
-    Text("Using Firestack for high-performance exit node", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    Spacer(modifier = Modifier.height(8.dp))
-
-    // Exit server configuration info
-    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)) {
-        Column(modifier = Modifier.padding(12.dp)) {
-            Text("Exit Server + NAT Settings:", fontSize = 13.sp, fontWeight = FontWeight.Bold)
-            Text("• Network: 10.8.0.0/24", fontSize = 11.sp)
+    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Text("Server Capabilities:", fontSize = 14.sp, fontWeight = FontWeight.Bold)
+            Text("🌐 Exit Node Server", fontSize = 12.sp)
+            Text("🔄 NAT Traversal (STUN/UPnP)", fontSize = 12.sp)
+            Text("⚡ gVisor Netstack (tun2socks.aar)", fontSize = 12.sp)
+            Text("🛡️ Traffic Forwarding & Optimization", fontSize = 12.sp)
+            Text("📡 WireGuard-Go Protocol", fontSize = 12.sp)
+            
+            Spacer(modifier = Modifier.height(8.dp))
+            HorizontalDivider()
+            Spacer(modifier = Modifier.height(8.dp))
+            
+            Text("Network Settings:", fontSize = 13.sp, fontWeight = FontWeight.Medium)
+            Text("• VPN Network: 10.8.0.0/24", fontSize = 11.sp)
             Text("• Server IP: 10.8.0.1", fontSize = 11.sp)
             Text("• WireGuard Port: 51820", fontSize = 11.sp)
-            Text("• NAT: STUN/UPnP/Hole punching", fontSize = 11.sp)
-            Text("• tun2socks: gVisor netstack", fontSize = 11.sp)
+            Text("• DNS: 8.8.8.8, 1.1.1.1", fontSize = 11.sp)
         }
     }
 
     Spacer(modifier = Modifier.height(16.dp))
 
-    // Start Exit Node Server Button
+    // Server addresses to share
+    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)) {
+        Column(modifier = Modifier.padding(12.dp)) {
+            Text("Share with clients:", fontSize = 13.sp, fontWeight = FontWeight.Bold)
+            
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Public Key:", fontSize = 11.sp, fontWeight = FontWeight.Medium)
+                    Text(viewModel.myPublicKey.take(32) + "...", fontSize = 10.sp)
+                }
+                TextButton(onClick = { viewModel.copyToClipboard(viewModel.myPublicKey, "Server Public Key") }) {
+                    Text("Copy")
+                }
+            }
+            
+            Spacer(modifier = Modifier.height(8.dp))
+            
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("IPv4 Address:", fontSize = 11.sp, fontWeight = FontWeight.Medium)
+                    Text(viewModel.publicIPv4, fontSize = 10.sp)
+                }
+                TextButton(onClick = { viewModel.copyToClipboard(viewModel.publicIPv4, "Server IPv4") }) {
+                    Text("Copy")
+                }
+            }
+            
+            if (viewModel.publicIPv6 != "IPv6 not available" && viewModel.publicIPv6 != "IPv6 detection failed") {
+                Spacer(modifier = Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("IPv6 Address:", fontSize = 11.sp, fontWeight = FontWeight.Medium)
+                        Text(viewModel.publicIPv6.take(32) + "...", fontSize = 10.sp)
+                    }
+                    TextButton(onClick = { viewModel.copyToClipboard(viewModel.publicIPv6, "Server IPv6") }) {
+                        Text("Copy")
+                    }
+                }
+            }
+        }
+    }
+
+    Spacer(modifier = Modifier.height(16.dp))
+
+    // Start Server Button
     Button(
-        onClick = { viewModel.startExitNodeServer() },
-        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
-        modifier = Modifier.fillMaxWidth().height(48.dp)
+        onClick = { viewModel.startComprehensiveServer() },
+        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
+        modifier = Modifier.fillMaxWidth().height(56.dp)
     ) {
-        Text("🚀 START EXIT NODE SERVER", fontSize = 16.sp, fontWeight = FontWeight.Bold)
+        Text("🚀 START SERVER MODE", fontSize = 18.sp, fontWeight = FontWeight.Bold)
     }
 
     Spacer(modifier = Modifier.height(8.dp))
     Text(
-        "Starts a Firestack-based exit node with NAT traversal and tun2socks integration",
+        "Starts comprehensive VPN server with exit node, NAT traversal, and tun2socks integration",
         fontSize = 11.sp,
         color = MaterialTheme.colorScheme.onSurfaceVariant
     )
 }
+

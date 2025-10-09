@@ -528,38 +528,71 @@ class VpnViewModel(private val applicationContext: Context) : ViewModel() {
         }
     }
 
-    // New server functionality
-    fun startVpnServer() {
+    // Comprehensive server mode that includes everything
+    fun startComprehensiveServer() {
         viewModelScope.launch(Dispatchers.IO) {
             try {
                 withContext(Dispatchers.Main) {
-                    showToast("Starting Firestack VPN Server...")
+                    showToast("Starting comprehensive VPN server...")
                     isConnected = true
                     showSetup = false
                 }
 
-                // Start VPN server using server manager
-                val success = vpnServerManager?.startVpnServer() ?: false
-                
-                withContext(Dispatchers.Main) {
-                    if (success) {
-                        showToast("✅ VPN Server started successfully!")
-                        serverActive = true
-                    } else {
-                        showToast("❌ Failed to start VPN server")
-                        isConnected = false
-                        showSetup = true
+                // Generate server config with all features
+                val config = getComprehensiveServerConfig()
+                val parsedConfig = Config.parse(ByteArrayInputStream(config.toByteArray()))
+
+                tunnel = SimpleTunnel("comprehensive_server") { state ->
+                    viewModelScope.launch {
+                        withContext(Dispatchers.Main) {
+                            if (state == Tunnel.State.UP) {
+                                showToast("🚀 Server starting - initializing all features...")
+                                
+                                // Enable all advanced features
+                                enableNATTraversal()
+                                initializeGvisorNetstack()
+                                
+                                // Start VPN server functionality
+                                val serverSuccess = vpnServerManager?.startVpnServer() ?: false
+                                val exitNodeSuccess = vpnServerManager?.startExitNode() ?: false
+                                
+                                if (serverSuccess || exitNodeSuccess) {
+                                    serverActive = true
+                                    showToast("✅ Comprehensive VPN server active!")
+                                    startCrossNetworkHandshakeMonitoring()
+                                } else {
+                                    showToast("⚠️ Basic WireGuard server started (advanced features may be limited)")
+                                }
+                            }
+                        }
                     }
                 }
 
+                backend?.setState(tunnel, Tunnel.State.UP, parsedConfig)
+
             } catch (e: Exception) {
                 withContext(Dispatchers.Main) {
-                    showToast("VPN Server failed: ${e.message}")
+                    showToast("Server failed: ${e.message}")
                     isConnected = false
                     showSetup = true
                 }
             }
         }
+    }
+    
+    private fun getComprehensiveServerConfig(): String {
+        return """
+            [Interface]
+            PrivateKey = $myPrivateKey
+            Address = 10.8.0.1/24, fd86:ea04:1111::1/64
+            ListenPort = 51820
+            MTU = 1420
+            DNS = 8.8.8.8, 1.1.1.1, 2001:4860:4860::8888
+            
+            # This config allows any client to connect
+            # Clients need to add their public keys manually
+            # Or use dynamic key exchange
+        """.trimIndent()
     }
     
     fun startExitNodeServer() {
@@ -617,7 +650,6 @@ class VpnViewModel(private val applicationContext: Context) : ViewModel() {
             PublicKey = $peerPublicKey
             AllowedIPs = fd86:ea04:1111::2/128, 10.8.0.0/24, 0.0.0.0/0, ::/0
             PersistentKeepalive = 25
-            Endpoint = 0.0.0.0:0
         """.trimIndent()
     }
     
