@@ -34,6 +34,8 @@ import kotlinx.coroutines.withContext
 import java.io.BufferedReader
 import java.io.ByteArrayInputStream
 import java.io.InputStreamReader
+import java.net.Inet4Address
+import java.net.NetworkInterface
 import java.net.URL
 import java.text.SimpleDateFormat
 import java.util.*
@@ -50,7 +52,9 @@ class VpnViewModel(private val applicationContext: Context) : ViewModel() {
     var isConnected by mutableStateOf(false)
     var connectedClients by mutableStateOf(0)
     var clientIP by mutableStateOf("None")
+    var publicIPv4 by mutableStateOf("Detecting...")
     var publicIPv6 by mutableStateOf("Detecting...")
+    var localIPv4 by mutableStateOf("Detecting...")
     var handshakeSuccess by mutableStateOf(false)
     var trafficForwarded by mutableStateOf(0L)
     var lastHandshakeTime by mutableStateOf("Never")
@@ -80,6 +84,7 @@ class VpnViewModel(private val applicationContext: Context) : ViewModel() {
     var myPrivateKey by mutableStateOf("")
     var myPublicKey by mutableStateOf("")
     var peerPublicKey by mutableStateOf("")
+    var peerIPv4Address by mutableStateOf("")
     var peerIPv6Address by mutableStateOf("")
 
     // UI state
@@ -88,6 +93,11 @@ class VpnViewModel(private val applicationContext: Context) : ViewModel() {
     init {
         setupWireGuard()
         setupServerManager()
+        viewModelScope.launch {
+            publicIPv4 = getLocalIPv4()
+            publicIPv6 = getPublicIPv6()
+            localIPv4 = getLocalIpAddress() ?: "Not found"
+        }
     }
 
     override fun onCleared() {
@@ -177,11 +187,67 @@ class VpnViewModel(private val applicationContext: Context) : ViewModel() {
         }
     }
 
+    // Validate IPv4 format
+    fun isValidIPv4(address: String): Boolean {
+        return try {
+            val parts = address.split(".")
+            if (parts.size != 4) return false
+            for (part in parts) {
+                val value = part.toInt()
+                if (value < 0 || value > 255) return false
+            }
+            true
+        } catch (e: NumberFormatException) {
+            false
+        }
+    }
+
     // Validate IPv6 format
     fun isValidIPv6(address: String): Boolean {
         return address.contains(":") && address.length > 10 &&
                 !address.contains(" ") && address.count { it == ':' } >= 2
     }
+
+    private fun getLocalIpAddress(): String? {
+        try {
+            val interfaces = java.net.NetworkInterface.getNetworkInterfaces()
+            while (interfaces.hasMoreElements()) {
+                val networkInterface = interfaces.nextElement()
+                val addresses = networkInterface.inetAddresses
+                while (addresses.hasMoreElements()) {
+                    val address = addresses.nextElement()
+                    if (!address.isLoopbackAddress && address is java.net.Inet4Address) {
+                        return address.hostAddress
+                    }
+                }
+            }
+        } catch (ex: Exception) {
+            // ignore
+        }
+        return null
+    }
+
+    // Get public IPv4
+    private suspend fun getLocalIPv4(): String {
+        return withContext(Dispatchers.IO) {
+            try {
+                val interfaces = NetworkInterface.getNetworkInterfaces()
+                for (networkInterface in interfaces) {
+                    if (!networkInterface.isUp || networkInterface.isLoopback) continue
+
+                    for (inetAddress in networkInterface.inetAddresses) {
+                        if (!inetAddress.isLoopbackAddress && inetAddress is Inet4Address) {
+                            return@withContext inetAddress.hostAddress ?: "No IPv4 found"
+                        }
+                    }
+                }
+                "Local IPv4 not found"
+            } catch (e: Exception) {
+                "Local IPv4 detection failed: ${e.message}"
+            }
+        }
+    }
+
 
     // Get public IPv6
     suspend fun getPublicIPv6(): String {
@@ -258,7 +324,11 @@ class VpnViewModel(private val applicationContext: Context) : ViewModel() {
     fun connectToExitNode() {
         viewModelScope.launch(Dispatchers.IO) {
             try {
-                val endpoint = "[$peerIPv6Address]:51820"
+                val endpoint = if (peerIPv6Address.isNotEmpty()) {
+                    "[$peerIPv6Address]:51820"
+                } else {
+                    "$peerIPv4Address:51820"
+                }
                 val config = getClientConfig(endpoint)
                 val parsedConfig = Config.parse(ByteArrayInputStream(config.toByteArray()))
 
@@ -303,7 +373,11 @@ class VpnViewModel(private val applicationContext: Context) : ViewModel() {
                     }
 
                     // Test WireGuard tunnel connectivity
-                    val targetIP = if (selectedMode == "exit") "fd86:ea04:1111::2" else "fd86:ea04:1111::1"
+                    val targetIP = if (peerIPv6Address.isNotEmpty()) {
+                        if (selectedMode == "exit") "fd86:ea04:1111::2" else "fd86:ea04:1111::1"
+                    } else {
+                        if (selectedMode == "exit") "10.8.0.2" else "10.8.0.1"
+                    }
                     val success = java.net.InetAddress.getByName(targetIP).isReachable(15000) // Longer timeout for mobile
 
                     if (success) {
@@ -351,7 +425,11 @@ class VpnViewModel(private val applicationContext: Context) : ViewModel() {
                     showToast("🔍 Testing handshake...")
                 }
 
-                val targetIP = if (selectedMode == "exit") "fd86:ea04:1111::2" else "fd86:ea04:1111::1"
+                val targetIP = if (peerIPv6Address.isNotEmpty()) {
+                    if (selectedMode == "exit") "fd86:ea04:1111::2" else "fd86:ea04:1111::1"
+                } else {
+                    if (selectedMode == "exit") "10.8.0.2" else "10.8.0.1"
+                }
                 val success = java.net.InetAddress.getByName(targetIP).isReachable(10000)
 
                 withContext(Dispatchers.Main) {
@@ -424,6 +502,7 @@ class VpnViewModel(private val applicationContext: Context) : ViewModel() {
                     myPrivateKey = ""
                     myPublicKey = ""
                     peerPublicKey = ""
+                    peerIPv4Address = ""
                     peerIPv6Address = ""
                     clientIP = "None"
                     
@@ -549,16 +628,18 @@ class VpnViewModel(private val applicationContext: Context) : ViewModel() {
 
     // Client Config optimized for mobile networks
     private fun getClientConfig(endpoint: String): String {
+        val address = if (peerIPv6Address.isNotEmpty()) "fd86:ea04:1111::2/128" else "10.8.0.2/32"
+        val dns = if (peerIPv6Address.isNotEmpty()) "2001:4860:4860::8888, 2001:4860:4860::8844" else "8.8.8.8, 1.1.1.1"
         return """
             [Interface]
             PrivateKey = $myPrivateKey
-            Address = fd86:ea04:1111::2/128
-            DNS = 2001:4860:4860::8888, 2001:4860:4860::8844
+            Address = $address
+            DNS = $dns
             MTU = 1280
             
             [Peer]
             PublicKey = $peerPublicKey
-            AllowedIPs = fd86:ea04:1111::1/128
+            AllowedIPs = 0.0.0.0/0, ::/0
             Endpoint = $endpoint
             PersistentKeepalive = 20
         """.trimIndent()

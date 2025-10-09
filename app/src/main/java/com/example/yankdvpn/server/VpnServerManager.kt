@@ -50,7 +50,11 @@ class VpnServerManager(
                 action = VpnServerService.ACTION_START_SERVER
             }
             
-            context.startForegroundService(intent)
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+                context.startForegroundService(intent)
+            } else {
+                context.startService(intent)
+            }
             
             isServerRunning = true
             serverMode = ServerMode.VPN_SERVER
@@ -81,7 +85,11 @@ class VpnServerManager(
                 action = VpnServerService.ACTION_START_EXIT_NODE
             }
             
-            context.startForegroundService(intent)
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+                context.startForegroundService(intent)
+            } else {
+                context.startService(intent)
+            }
             
             isExitNodeRunning = true
             serverMode = ServerMode.EXIT_NODE

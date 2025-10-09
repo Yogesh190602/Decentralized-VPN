@@ -281,6 +281,7 @@ class VpnServerService : VpnService() {
     /**
      * Create notification
      */
+    @android.annotation.SuppressLint("MissingPermission")
     private fun createNotification(title: String): Notification {
         val intent = Intent(this, MainActivity::class.java)
         val pendingIntent = PendingIntent.getActivity(

@@ -68,6 +68,7 @@ fun VpnScreenContent(viewModel: VpnViewModel) {
                         viewModel.myPrivateKey = ""
                         viewModel.myPublicKey = ""
                         viewModel.peerPublicKey = ""
+                        viewModel.peerIPv4Address = ""
                         viewModel.peerIPv6Address = ""
                         status = "Select Mode"
                     },
@@ -205,6 +206,48 @@ fun ExitNodeSetup(viewModel: VpnViewModel) {
     Text("Exit Node Configuration:", fontSize = 14.sp, fontWeight = FontWeight.Medium)
     Spacer(modifier = Modifier.height(8.dp))
 
+    // Show IPv4 address
+    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)) {
+        Column(modifier = Modifier.padding(12.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Your IPv4 Address (Share This):", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    Text(viewModel.publicIPv4, fontSize = 11.sp)
+                }
+                TextButton(onClick = { viewModel.copyToClipboard(viewModel.publicIPv4, "Your IPv4 Address") }) {
+                    Text("Copy")
+                }
+            }
+        }
+    }
+
+    Spacer(modifier = Modifier.height(12.dp))
+
+    // Show IPv6 address
+    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)) {
+        Column(modifier = Modifier.padding(12.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Your Local IPv4 Address (for LAN):", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    Text(viewModel.localIPv4, fontSize = 11.sp)
+                }
+                TextButton(onClick = { viewModel.copyToClipboard(viewModel.localIPv4, "Your Local IPv4 Address") }) {
+                    Text("Copy")
+                }
+            }
+        }
+    }
+
+    Spacer(modifier = Modifier.height(12.dp))
+
     // Show IPv6 address
     Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)) {
         Column(modifier = Modifier.padding(12.dp)) {
@@ -305,8 +348,19 @@ fun ClientSetup(viewModel: VpnViewModel) {
     OutlinedTextField(
         value = viewModel.peerIPv6Address,
         onValueChange = { viewModel.peerIPv6Address = it },
-        label = { Text("Exit Node's IPv6 Address") },
+        label = { Text("Exit Node's IPv6 Address (Optional)") },
         placeholder = { Text("Paste exit node's IPv6 here") },
+        modifier = Modifier.fillMaxWidth()
+    )
+
+    Spacer(modifier = Modifier.height(8.dp))
+
+    // Exit Node IPv4 Input
+    OutlinedTextField(
+        value = viewModel.peerIPv4Address,
+        onValueChange = { viewModel.peerIPv4Address = it },
+        label = { Text("Exit Node's IPv4 Address (Optional)") },
+        placeholder = { Text("Paste exit node's IPv4 here") },
         modifier = Modifier.fillMaxWidth()
     )
 
@@ -319,9 +373,12 @@ fun ClientSetup(viewModel: VpnViewModel) {
         TextButton(
             onClick = {
                 viewModel.pasteFromClipboard { text ->
-                    if (text.contains(":") && text.length > 20) {
+                    if (text.contains(":")) {
                         viewModel.peerIPv6Address = text
                         viewModel.showToast("IPv6 pasted")
+                    } else if (text.contains(".")) {
+                        viewModel.peerIPv4Address = text
+                        viewModel.showToast("IPv4 pasted")
                     } else if (viewModel.isValidWireGuardKey(text)) {
                         viewModel.peerPublicKey = text
                         viewModel.showToast("Public key pasted")
@@ -334,6 +391,7 @@ fun ClientSetup(viewModel: VpnViewModel) {
         TextButton(
             onClick = {
                 viewModel.peerPublicKey = ""
+                viewModel.peerIPv4Address = ""
                 viewModel.peerIPv6Address = ""
             }
         ) {
@@ -346,16 +404,16 @@ fun ClientSetup(viewModel: VpnViewModel) {
     // Connect Button
     Button(
         onClick = { viewModel.connectToExitNode() },
-        enabled = viewModel.peerPublicKey.isNotEmpty() && viewModel.peerIPv6Address.isNotEmpty() &&
-                viewModel.isValidWireGuardKey(viewModel.peerPublicKey) && viewModel.isValidIPv6(viewModel.peerIPv6Address),
+        enabled = viewModel.peerPublicKey.isNotEmpty() && (viewModel.peerIPv4Address.isNotEmpty() || viewModel.peerIPv6Address.isNotEmpty()) &&
+                viewModel.isValidWireGuardKey(viewModel.peerPublicKey) && (viewModel.peerIPv4Address.isEmpty() || viewModel.isValidIPv4(viewModel.peerIPv4Address)) && (viewModel.peerIPv6Address.isEmpty() || viewModel.isValidIPv6(viewModel.peerIPv6Address)),
         modifier = Modifier.fillMaxWidth().height(48.dp)
     ) {
         Text("📱 CONNECT TO EXIT NODE", fontSize = 16.sp, fontWeight = FontWeight.Bold)
     }
 
-    if (viewModel.peerPublicKey.isEmpty() || viewModel.peerIPv6Address.isEmpty()) {
+    if (viewModel.peerPublicKey.isEmpty() || (viewModel.peerIPv4Address.isEmpty() && viewModel.peerIPv6Address.isEmpty())) {
         Text(
-            "⚠️ Need exit node's public key and IPv6 address",
+            "⚠️ Need exit node's public key and an IP address (IPv4 or IPv6)",
             fontSize = 12.sp,
             color = MaterialTheme.colorScheme.error,
             modifier = Modifier.padding(top = 8.dp)
@@ -367,7 +425,14 @@ fun ClientSetup(viewModel: VpnViewModel) {
             color = MaterialTheme.colorScheme.error,
             modifier = Modifier.padding(top = 8.dp)
         )
-    } else if (!viewModel.isValidIPv6(viewModel.peerIPv6Address)) {
+    } else if (viewModel.peerIPv4Address.isNotEmpty() && !viewModel.isValidIPv4(viewModel.peerIPv4Address)) {
+        Text(
+            "⚠️ Invalid IPv4 address format",
+            fontSize = 12.sp,
+            color = MaterialTheme.colorScheme.error,
+            modifier = Modifier.padding(top = 8.dp)
+        )
+    } else if (viewModel.peerIPv6Address.isNotEmpty() && !viewModel.isValidIPv6(viewModel.peerIPv6Address)) {
         Text(
             "⚠️ Invalid IPv6 address format",
             fontSize = 12.sp,
@@ -453,7 +518,7 @@ fun StatusCard(viewModel: VpnViewModel, status: String) {
                         }
                     } else {
                         Text("Client Status:", fontSize = 14.sp, fontWeight = FontWeight.Medium)
-                        Text("Connected to: ${viewModel.peerIPv6Address}", fontSize = 12.sp)
+                        Text("Connected to: ${if (viewModel.peerIPv6Address.isNotEmpty()) viewModel.peerIPv6Address else viewModel.peerIPv4Address}", fontSize = 12.sp)
                         Text("Last Handshake: ${viewModel.lastHandshakeTime}", fontSize = 12.sp)
                         
                         if (viewModel.netstackActive) {
