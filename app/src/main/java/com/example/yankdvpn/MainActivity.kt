@@ -45,6 +45,8 @@ import java.text.SimpleDateFormat
 import java.util.*
 
 import com.example.yankdvpn.R
+import java.net.Inet4Address
+import java.net.NetworkInterface
 
 class MainActivity : ComponentActivity() {
 
@@ -59,6 +61,8 @@ class MainActivity : ComponentActivity() {
     private var selectedMode = ""
     private var connectedClients = 0
     private var clientIP = "None"
+    private var localIPv4 = "Detecting..."
+    private var publicIPv4 = "Detecting..."
     private var publicIPv6 = "Detecting..."
     private var trafficForwarded = 0L
     private var lastHandshakeTime = "Never"
@@ -68,6 +72,7 @@ class MainActivity : ComponentActivity() {
     private var myPrivateKey = ""
     private var myPublicKey = ""
     private var peerPublicKey = ""
+    private var peerIPv4Address = ""
     private var peerIPv6Address = ""
     
     // Server variables
@@ -133,7 +138,9 @@ class MainActivity : ComponentActivity() {
                     showToast("WireGuard-Go ready")
                 }
 
+                publicIPv4 = getLocalIPv4()
                 publicIPv6 = getPublicIPv6()
+                localIPv4 = getLocalIpAddress() ?: "Not found"
 
             } catch (e: Exception) {
                 withContext(Dispatchers.Main) {
@@ -202,11 +209,67 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    // Validate IPv4 format
+    private fun isValidIPv4(address: String): Boolean {
+        return try {
+            val parts = address.split(".")
+            if (parts.size != 4) return false
+            for (part in parts) {
+                val value = part.toInt()
+                if (value < 0 || value > 255) return false
+            }
+            true
+        } catch (e: NumberFormatException) {
+            false
+        }
+    }
+
     // Validate IPv6 format
     private fun isValidIPv6(address: String): Boolean {
         return address.contains(":") && address.length > 10 &&
                 !address.contains(" ") && address.count { it == ':' } >= 2
     }
+
+    private fun getLocalIpAddress(): String? {
+        try {
+            val interfaces = java.net.NetworkInterface.getNetworkInterfaces()
+            while (interfaces.hasMoreElements()) {
+                val networkInterface = interfaces.nextElement()
+                val addresses = networkInterface.inetAddresses
+                while (addresses.hasMoreElements()) {
+                    val address = addresses.nextElement()
+                    if (!address.isLoopbackAddress && address is java.net.Inet4Address) {
+                        return address.hostAddress
+                    }
+                }
+            }
+        } catch (ex: Exception) {
+            // ignore
+        }
+        return null
+    }
+
+    // Get public IPv4
+    private suspend fun getLocalIPv4(): String {
+        return withContext(Dispatchers.IO) {
+            try {
+                val interfaces = NetworkInterface.getNetworkInterfaces()
+                for (networkInterface in interfaces) {
+                    if (!networkInterface.isUp || networkInterface.isLoopback) continue
+
+                    for (inetAddress in networkInterface.inetAddresses) {
+                        if (!inetAddress.isLoopbackAddress && inetAddress is Inet4Address) {
+                            return@withContext inetAddress.hostAddress ?: "No IPv4 found"
+                        }
+                    }
+                }
+                "Local IPv4 not found"
+            } catch (e: Exception) {
+                "Local IPv4 detection failed: ${e.message}"
+            }
+        }
+    }
+
 
     // Get public IPv6
     private suspend fun getPublicIPv6(): String {
@@ -275,7 +338,11 @@ class MainActivity : ComponentActivity() {
     private fun connectToExitNode() {
         lifecycleScope.launch(Dispatchers.IO) {
             try {
-                val endpoint = "[$peerIPv6Address]:51820"
+                val endpoint = if (peerIPv6Address.isNotEmpty()) {
+                    "[$peerIPv6Address]:51820"
+                } else {
+                    "$peerIPv4Address:51820"
+                }
                 val config = getClientConfig(endpoint)
                 val parsedConfig = Config.parse(ByteArrayInputStream(config.toByteArray()))
 
@@ -318,7 +385,11 @@ class MainActivity : ComponentActivity() {
                     }
 
                     // Test WireGuard tunnel connectivity
-                    val targetIP = if (selectedMode == "exit") "fd86:ea04:1111::2" else "fd86:ea04:1111::1"
+                    val targetIP = if (peerIPv6Address.isNotEmpty()) {
+                        if (selectedMode == "exit") "fd86:ea04:1111::2" else "fd86:ea04:1111::1"
+                    } else {
+                        if (selectedMode == "exit") "10.8.0.2" else "10.8.0.1"
+                    }
                     val success = java.net.InetAddress.getByName(targetIP).isReachable(15000) // Longer timeout for mobile
 
                     if (success) {
@@ -366,7 +437,11 @@ class MainActivity : ComponentActivity() {
                     showToast("🔍 Testing handshake...")
                 }
 
-                val targetIP = if (selectedMode == "exit") "fd86:ea04:1111::2" else "fd86:ea04:1111::1"
+                val targetIP = if (peerIPv6Address.isNotEmpty()) {
+                    if (selectedMode == "exit") "fd86:ea04:1111::2" else "fd86:ea04:1111::1"
+                } else {
+                    if (selectedMode == "exit") "10.8.0.2" else "10.8.0.1"
+                }
                 val success = java.net.InetAddress.getByName(targetIP).isReachable(10000)
 
                 withContext(Dispatchers.Main) {
@@ -435,6 +510,7 @@ class MainActivity : ComponentActivity() {
                     myPrivateKey = ""
                     myPublicKey = ""
                     peerPublicKey = ""
+                    peerIPv4Address = ""
                     peerIPv6Address = ""
                     clientIP = "None"
                     
@@ -539,16 +615,18 @@ class MainActivity : ComponentActivity() {
 
     // FIXED: Client Config optimized for mobile networks
     private fun getClientConfig(endpoint: String): String {
+        val address = if (peerIPv6Address.isNotEmpty()) "fd86:ea04:1111::2/128" else "10.8.0.2/32"
+        val dns = if (peerIPv6Address.isNotEmpty()) "2001:4860:4860::8888, 2001:4860:4860::8844" else "8.8.8.8, 1.1.1.1"
         return """
             [Interface]
             PrivateKey = $myPrivateKey
-            Address = fd86:ea04:1111::2/128
-            DNS = 2001:4860:4860::8888, 2001:4860:4860::8844
+            Address = $address
+            DNS = $dns
             MTU = 1280
             
             [Peer]
             PublicKey = $peerPublicKey
-            AllowedIPs = fd86:ea04:1111::1/128
+            AllowedIPs = 0.0.0.0/0, ::/0
             Endpoint = $endpoint
             PersistentKeepalive = 20
         """.trimIndent()
@@ -640,10 +718,6 @@ class MainActivity : ComponentActivity() {
             }
         }
     }
-
-
-
-
 
     private fun showToast(message: String) {
         Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
