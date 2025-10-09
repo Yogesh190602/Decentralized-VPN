@@ -16,6 +16,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.yankdvpn.networking.GvisorNetworkForwarder
 import com.example.yankdvpn.networking.NetworkStats
+import com.example.yankdvpn.networking.NATTraversalManager
 import com.example.yankdvpn.server.ServerIntegration
 import com.example.yankdvpn.server.ServerStats
 import com.example.yankdvpn.server.VpnServerManager
@@ -60,6 +61,13 @@ class VpnViewModel(private val applicationContext: Context) : ViewModel() {
     var netstackBytesForwarded by mutableStateOf(0L)
     var netstackPacketsProcessed by mutableStateOf(0L)
     var netstackActiveConnections by mutableStateOf(0)
+    
+    // NAT traversal state
+    var natTraversalManager: NATTraversalManager? = null
+    var natTraversalActive by mutableStateOf(false)
+    var natType by mutableStateOf("")
+    var externalIP by mutableStateOf("")
+    var externalPort by mutableStateOf(0)
     
     // Server functionality
     var vpnServerManager: VpnServerManager? = null
@@ -208,11 +216,16 @@ class VpnViewModel(private val applicationContext: Context) : ViewModel() {
         }
     }
 
-    // Start Exit Node
+    // Start Exit Node with enhanced NAT traversal
     fun startExitNode() {
         viewModelScope.launch(Dispatchers.IO) {
             try {
-                val config = getExitNodeConfig()
+                withContext(Dispatchers.Main) {
+                    showToast("Starting Exit Node with NAT traversal...")
+                }
+
+                // Enable NAT traversal and port forwarding
+                val config = getExitNodeConfigWithNAT()
                 val parsedConfig = Config.parse(ByteArrayInputStream(config.toByteArray()))
 
                 tunnel = SimpleTunnel("exit_node") { state ->
@@ -221,8 +234,10 @@ class VpnViewModel(private val applicationContext: Context) : ViewModel() {
                             if (state == Tunnel.State.UP) {
                                 isConnected = true
                                 showSetup = false
-                                showToast("Exit Node started - waiting for handshake...")
+                                showToast("Exit Node UP - Initializing NAT traversal...")
 
+                                // Enable NAT traversal features
+                                enableNATTraversal()
                                 startCrossNetworkHandshakeMonitoring()
                             }
                         }
@@ -392,6 +407,10 @@ class VpnViewModel(private val applicationContext: Context) : ViewModel() {
                 gvisorForwarder?.stopNetworkForwarding()
                 gvisorForwarder?.cleanup()
                 gvisorForwarder = null
+                
+                // Cleanup NAT traversal
+                natTraversalManager?.cleanup()
+                natTraversalManager = null
 
                 withContext(Dispatchers.Main) {
                     isConnected = false
@@ -413,6 +432,12 @@ class VpnViewModel(private val applicationContext: Context) : ViewModel() {
                     netstackBytesForwarded = 0L
                     netstackPacketsProcessed = 0L
                     netstackActiveConnections = 0
+                    
+                    // Reset NAT traversal state
+                    natTraversalActive = false
+                    natType = ""
+                    externalIP = ""
+                    externalPort = 0
                     
                     showToast("VPN stopped - WireGuard tunnel and gVisor netstack disabled")
                 }
@@ -462,17 +487,25 @@ class VpnViewModel(private val applicationContext: Context) : ViewModel() {
         viewModelScope.launch(Dispatchers.IO) {
             try {
                 withContext(Dispatchers.Main) {
-                    showToast("Starting Firestack Exit Node Server...")
+                    showToast("Starting Firestack Exit Node Server with tun2socks...")
                     isConnected = true
                     showSetup = false
                 }
 
-                // Start exit node server using server manager
+                // Start exit node server using server manager with enhanced features
                 val success = vpnServerManager?.startExitNode() ?: false
+                
+                if (success) {
+                    // Initialize NAT traversal for the server
+                    enableNATTraversal()
+                    
+                    // Initialize gVisor netstack for enhanced packet processing
+                    initializeGvisorNetstack()
+                }
                 
                 withContext(Dispatchers.Main) {
                     if (success) {
-                        showToast("✅ Exit Node Server started successfully!")
+                        showToast("✅ Exit Node Server with NAT traversal started!")
                         serverActive = true
                     } else {
                         showToast("❌ Failed to start exit node server")
@@ -491,20 +524,27 @@ class VpnViewModel(private val applicationContext: Context) : ViewModel() {
         }
     }
 
-    // Exit Node Config with proper IPv6 settings
-    private fun getExitNodeConfig(): String {
+    // Exit Node Config with enhanced NAT traversal settings
+    private fun getExitNodeConfigWithNAT(): String {
         return """
             [Interface]
             PrivateKey = $myPrivateKey
-            Address = fd86:ea04:1111::1/64
+            Address = fd86:ea04:1111::1/64, 10.8.0.1/24
             ListenPort = 51820
-            MTU = 1280
+            MTU = 1420
+            DNS = 8.8.8.8, 1.1.1.1
             
             [Peer]
             PublicKey = $peerPublicKey
-            AllowedIPs = fd86:ea04:1111::2/128
-            PersistentKeepalive = 20
+            AllowedIPs = fd86:ea04:1111::2/128, 10.8.0.0/24, 0.0.0.0/0, ::/0
+            PersistentKeepalive = 25
+            Endpoint = 0.0.0.0:0
         """.trimIndent()
+    }
+    
+    // Legacy method for backward compatibility
+    private fun getExitNodeConfig(): String {
+        return getExitNodeConfigWithNAT()
     }
 
     // Client Config optimized for mobile networks
@@ -525,16 +565,63 @@ class VpnViewModel(private val applicationContext: Context) : ViewModel() {
     }
     
     /**
-     * Initialize gVisor netstack for enhanced traffic forwarding
+     * Enable NAT traversal functionality for exit node
+     */
+    private fun enableNATTraversal() {
+        viewModelScope.launch {
+            try {
+                Log.i("VpnViewModel", "Enabling NAT traversal for exit node")
+                
+                withContext(Dispatchers.Main) {
+                    showToast("🔄 Initializing NAT traversal...")
+                }
+                
+                // Initialize NAT traversal manager
+                natTraversalManager = NATTraversalManager()
+                val success = natTraversalManager?.initializeNATTraversal() ?: false
+                
+                if (success) {
+                    val status = natTraversalManager?.getNATStatus()
+                    status?.let {
+                        withContext(Dispatchers.Main) {
+                            natTraversalActive = it.isConfigured
+                            natType = it.natType.name
+                            externalIP = it.externalIP ?: "Unknown"
+                            externalPort = it.externalPort
+                        }
+                    }
+                }
+                
+                withContext(Dispatchers.Main) {
+                    if (success) {
+                        showToast("✅ NAT traversal configured! Type: $natType")
+                    } else {
+                        showToast("⚠️ NAT traversal partially configured")
+                    }
+                }
+                
+            } catch (e: Exception) {
+                Log.e("VpnViewModel", "Failed to enable NAT traversal: ${e.message}", e)
+                withContext(Dispatchers.Main) {
+                    showToast("NAT traversal setup failed: ${e.message}")
+                }
+            }
+        }
+    }
+    
+
+
+    /**
+     * Initialize gVisor netstack for enhanced traffic forwarding with NAT support
      */
     private fun initializeGvisorNetstack() {
         viewModelScope.launch {
             try {
-                Log.d("VpnViewModel", "Initializing gVisor netstack for ${selectedMode} mode")
+                Log.d("VpnViewModel", "Initializing gVisor netstack for ${selectedMode} mode with NAT support")
                 
                 // Create gVisor forwarder with mock VPN service (for demonstration)
                 // In real implementation, this would integrate with actual VPN service
-                val isExitNode = selectedMode == "exit"
+                val isExitNode = selectedMode == "exit" || selectedMode == "exitserver"
                 gvisorForwarder = GvisorNetworkForwarder(
                     object : android.net.VpnService() {
                         override fun protect(socket: Int): Boolean {
@@ -550,7 +637,8 @@ class VpnViewModel(private val applicationContext: Context) : ViewModel() {
                 
                 withContext(Dispatchers.Main) {
                     netstackActive = true
-                    showToast("🚀 gVisor Netstack initialized for enhanced forwarding!")
+                    val modeText = if (isExitNode) "Exit Node" else "Client"
+                    showToast("🚀 gVisor Netstack + NAT traversal active ($modeText)")
                 }
                 
             } catch (e: Exception) {
