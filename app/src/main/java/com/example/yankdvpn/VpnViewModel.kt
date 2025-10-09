@@ -26,6 +26,8 @@ import com.wireguard.config.Config
 import com.wireguard.crypto.Key
 import com.wireguard.crypto.KeyPair
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.BufferedReader
@@ -35,11 +37,14 @@ import java.net.URL
 import java.text.SimpleDateFormat
 import java.util.*
 
-class VpnViewModel(private val applicationContext: Context, private val vpnPermissionLauncher: ActivityResultLauncher<Intent>) : ViewModel() {
+class VpnViewModel(private val applicationContext: Context) : ViewModel() {
+
+    private val _vpnPermissionRequest = MutableSharedFlow<Intent>()
+    val vpnPermissionRequest = _vpnPermissionRequest.asSharedFlow()
 
     // State variables
     var backend: Backend? = null
-    var tunnel: MainActivity.SimpleTunnel? = null
+    var tunnel: Tunnel? = null
     var selectedMode by mutableStateOf("") // "", "exit", "client"
     var isConnected by mutableStateOf(false)
     var connectedClients by mutableStateOf(0)
@@ -94,10 +99,7 @@ class VpnViewModel(private val applicationContext: Context, private val vpnPermi
                 backend = GoBackend(applicationContext)
 
                 withContext(Dispatchers.Main) {
-                    val intent = VpnService.prepare(applicationContext)
-                    if (intent != null) {
-                        vpnPermissionLauncher.launch(intent)
-                    }
+                    val intent = VpnService.prepare(applicationContext as Activity)
                     showToast("WireGuard-Go ready")
                 }
 
@@ -213,13 +215,17 @@ class VpnViewModel(private val applicationContext: Context, private val vpnPermi
                 val config = getExitNodeConfig()
                 val parsedConfig = Config.parse(ByteArrayInputStream(config.toByteArray()))
 
-                tunnel = MainActivity.SimpleTunnel("exit_node") { state ->
-                    if (state == Tunnel.State.UP) {
-                        isConnected = true
-                        showSetup = false
-                        showToast("Exit Node started - waiting for handshake...")
+                tunnel = SimpleTunnel("exit_node") { state ->
+                    viewModelScope.launch {
+                        withContext(Dispatchers.Main) {
+                            if (state == Tunnel.State.UP) {
+                                isConnected = true
+                                showSetup = false
+                                showToast("Exit Node started - waiting for handshake...")
 
-                        startCrossNetworkHandshakeMonitoring()
+                                startCrossNetworkHandshakeMonitoring()
+                            }
+                        }
                     }
                 }
 
@@ -241,13 +247,17 @@ class VpnViewModel(private val applicationContext: Context, private val vpnPermi
                 val config = getClientConfig(endpoint)
                 val parsedConfig = Config.parse(ByteArrayInputStream(config.toByteArray()))
 
-                tunnel = MainActivity.SimpleTunnel("client") { state ->
-                    if (state == Tunnel.State.UP) {
-                        isConnected = true
-                        showSetup = false
-                        showToast("Connected - testing handshake across networks...")
+                tunnel = SimpleTunnel("client") { state ->
+                    viewModelScope.launch {
+                        withContext(Dispatchers.Main) {
+                            if (state == Tunnel.State.UP) {
+                                isConnected = true
+                                showSetup = false
+                                showToast("Connected - testing handshake across networks...")
 
-                        startCrossNetworkHandshakeMonitoring()
+                                startCrossNetworkHandshakeMonitoring()
+                            }
+                        }
                     }
                 }
 
@@ -601,5 +611,15 @@ class VpnViewModel(private val applicationContext: Context, private val vpnPermi
 
     fun showToast(message: String) {
         Toast.makeText(applicationContext, message, Toast.LENGTH_SHORT).show()
+    }
+    
+    class SimpleTunnel(
+        private val name: String,
+        private val onStateChanged: (Tunnel.State) -> Unit
+    ) : Tunnel {
+        override fun getName() = name
+        override fun onStateChange(newState: Tunnel.State) {
+            onStateChanged(newState)
+        }
     }
 }

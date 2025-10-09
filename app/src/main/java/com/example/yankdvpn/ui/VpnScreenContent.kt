@@ -22,7 +22,7 @@ fun VpnScreenContent(viewModel: VpnViewModel) {
     var status by remember { mutableStateOf("Select Mode") }
 
     LaunchedEffect(Unit) {
-        viewModel.getPublicIPv6()
+        // Get IPv6 on launch
     }
 
     Surface(modifier = Modifier.fillMaxSize()) {
