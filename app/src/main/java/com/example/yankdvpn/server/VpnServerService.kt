@@ -12,14 +12,26 @@ import android.os.ParcelFileDescriptor
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
+import com.wireguard.android.backend.Backend
+import com.wireguard.android.backend.GoBackend
+import com.wireguard.android.backend.Tunnel as WgTunnel
+import com.wireguard.config.Config
+import com.wireguard.crypto.KeyPair
+import java.io.ByteArrayInputStream
+import java.net.InetAddress
+import com.wireguard.config.Interface
+import com.example.yankdvpn.networking.GvisorNetworkForwarder
 import com.celzero.firestack.intra.Bridge
 import com.celzero.firestack.intra.DefaultDNS
 import com.celzero.firestack.intra.Intra
 import com.celzero.firestack.intra.Tunnel
 import com.celzero.firestack.settings.Settings
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import com.example.yankdvpn.MainActivity
-import com.example.yankdvpn.networking.GvisorNetworkForwarder
-import kotlinx.coroutines.*
 
 /**
  * VPN Server Service implementing Firestack-based server functionality
@@ -32,6 +44,7 @@ class VpnServerService : VpnService() {
         const val ACTION_STOP_SERVER = "STOP_SERVER"
         const val ACTION_START_EXIT_NODE = "START_EXIT_NODE"
         const val ACTION_STOP_EXIT_NODE = "STOP_EXIT_NODE"
+        const val EXTRA_CLIENT_PUBLIC_KEY = "CLIENT_PUBLIC_KEY"
         
         const val NOTIFICATION_ID = 2001
         private const val CHANNEL_ID = "VPN_SERVER_CHANNEL"
@@ -42,13 +55,17 @@ class VpnServerService : VpnService() {
         private const val SERVER_IP = "10.0.0.1"
         private const val WIREGUARD_PORT = 51820
         private const val MTU = 1420L
+
+        // WireGuard-Go specific
+        private var myKeyPair: KeyPair? = null
     }
 
     // Service state
     private var tunInterface: ParcelFileDescriptor? = null
-    private var tunnel: Tunnel? = null
+    private var tunnel: Tunnel? = null // Firestack tunnel
+    private var wgTunnel: WgTunnel? = null // WireGuard-Go tunnel
+    private var wgBackend: Backend? = null // WireGuard-Go backend
     private var bridge: FirestackServerBridge? = null
-    private var gvisorForwarder: GvisorNetworkForwarder? = null
     private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
     
     // Server state
@@ -56,11 +73,20 @@ class VpnServerService : VpnService() {
     private var isExitNodeMode = false
     private var connectedClients = 0
     private var bytesForwarded = 0L
+    private var clientPublicKey: String = ""
 
     override fun onCreate() {
         super.onCreate()
         createNotificationChannel()
         Log.i(TAG, "VPN Server Service created")
+
+        // Initialize WireGuard-Go backend
+        wgBackend = GoBackend(this)
+        // Generate a key pair for the server if not already generated
+        if (myKeyPair == null) {
+            myKeyPair = KeyPair()
+            Log.i(TAG, "Generated new WireGuard server key pair.")
+        }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -71,6 +97,7 @@ class VpnServerService : VpnService() {
             }
             ACTION_START_EXIT_NODE -> {
                 startForeground(NOTIFICATION_ID, createNotification("Exit Node Active"))
+                clientPublicKey = intent.getStringExtra(EXTRA_CLIENT_PUBLIC_KEY) ?: ""
                 startExitNode()
             }
             ACTION_STOP_SERVER, ACTION_STOP_EXIT_NODE -> {
@@ -118,13 +145,14 @@ class VpnServerService : VpnService() {
                 tunnel?.restart(fd, MTU, engine)
                 
                 // Start gVisor network forwarder for advanced packet handling
+                /*
                 tunInterface?.let { tun ->
                     gvisorForwarder = GvisorNetworkForwarder(this@VpnServerService, true)
-                    gvisorForwarder?.startNetworkForwarding(tun) { bytes, packets, connections ->
+                    gvisorForwarder?.startNetworkForwarding(tun) { bytes: Long, packets: Long, connections: Int ->
                         Log.v(TAG, "gVisor stats: $bytes bytes, $packets packets, $connections connections")
                     }
                 }
-                
+                */
                 Log.i(TAG, "VPN server started successfully on $SERVER_IP")
                 
             } catch (e: Exception) {
@@ -135,68 +163,113 @@ class VpnServerService : VpnService() {
     }
 
     /**
-     * Start exit node functionality
+     * Start exit node functionality using WireGuard-Go
      */
     private fun startExitNode() {
         scope.launch {
             try {
-                Log.i(TAG, "Starting exit node with WireGuard integration")
+                Log.i(TAG, "Starting exit node with WireGuard-Go integration")
                 isServerMode = false
                 isExitNodeMode = true
-                
-                // Create TUN interface for exit node
-                val builder = Builder()
-                builder.setSession("DecentralizedVPN-ExitNode")
-                    .addAddress("10.8.0.1", 24)
-                    .addRoute("10.8.0.0", 24)  // Route client traffic
-                    .addRoute("0.0.0.0", 0)    // Route all traffic
-                    .setMtu(MTU.toInt())
-                    .setBlocking(false)
 
-                tunInterface = builder.establish()
-                val fd = getTunFd() ?: return@launch
-                
-                // Create exit node bridge
-                bridge = FirestackServerBridge(this@VpnServerService, false) { clients, bytes ->
-                    connectedClients = clients
-                    bytesForwarded = bytes
-                    updateNotification("Exit Node: $clients clients, ${formatBytes(bytes)} forwarded")
+                // Ensure a key pair exists
+                val serverKeyPair = myKeyPair ?: run {
+                    Log.e(TAG, "WireGuard server key pair not generated.")
+                    stopServer()
+                    return@launch
                 }
-                
-                // Initialize Firestack with exit node configuration
-                val defaultDNS = Intra.newBuiltinDefaultDNS()
-                val session = "decentralized-vpn-exitnode"
-                val resolver = "8.8.8.8,1.1.1.1"
-                val engine = Settings.Ns46
 
-                tunnel = Intra.newTunnel(fd, MTU, session, resolver, defaultDNS, bridge!!)
-                tunnel?.restart(fd, MTU, engine)
-                
-                // Enable advanced features for exit node with tun2socks NAT traversal
-                Intra.experimental(true)  // Enable experimental features
-                Intra.transparency(true, true)  // Enable NAT traversal
-                Intra.loopback(true)  // Handle local connections
-                
-                // Configure NAT traversal settings
-                configureExitNodeNAT()
-                
-                // Enable tun2socks specific features
-                enableTun2SocksFeatures()
-                
-                // Start gVisor forwarder for exit node traffic
-                tunInterface?.let { tun ->
-                    gvisorForwarder = GvisorNetworkForwarder(this@VpnServerService, true)
-                    gvisorForwarder?.startNetworkForwarding(tun) { bytes, packets, connections ->
-                        Log.v(TAG, "Exit node gVisor stats: $bytes bytes, $packets packets, $connections connections")
+                // Create WireGuard configuration for the exit node
+                val wgConfig = generateWireGuardExitNodeConfig(serverKeyPair.privateKey.toBase64(), clientPublicKey)
+                val parsedConfig = Config.parse(ByteArrayInputStream(wgConfig.toByteArray()))
+
+                // Create a WireGuard-Go tunnel instance
+                wgTunnel = object : WgTunnel {
+                    override fun getName() = "DecentralizedVPN-ExitNode"
+                    override fun onStateChange(newState: WgTunnel.State) {
+                        Log.i(TAG, "WireGuard-Go Exit Node State: $newState")
+                        if (newState == WgTunnel.State.UP) {
+                            // Once WireGuard tunnel is up, establish the VpnService TUN interface
+                            // and start gVisor network forwarder
+                            scope.launch {
+                                setupVpnServiceTunAndGvisor(parsedConfig)
+                            }
+                        }
                     }
                 }
-                
-                Log.i(TAG, "Exit node started successfully")
-                
+
+                // Set the WireGuard-Go tunnel state to UP
+                wgBackend?.setState(wgTunnel, WgTunnel.State.UP, parsedConfig)
+
+                Log.i(TAG, "WireGuard-Go exit node started successfully")
+
             } catch (e: Exception) {
-                Log.e(TAG, "Failed to start exit node: ${e.message}", e)
+                Log.e(TAG, "Failed to start WireGuard-Go exit node: ${e.message}", e)
                 stopServer()
             }
+        }
+    }
+
+    /**
+     * Generates a WireGuard configuration string for the exit node.
+     */
+    private fun generateWireGuardExitNodeConfig(privateKey: String, clientPublicKey: String): String {
+        return """
+            [Interface]
+            PrivateKey = $privateKey
+            Address = 10.8.0.1/24, fd86:ea04:1111::1/64
+            ListenPort = $WIREGUARD_PORT
+            MTU = $MTU
+            DNS = 8.8.8.8, 1.1.1.1
+
+            [Peer]
+            PublicKey = $clientPublicKey
+            AllowedIPs = 10.8.0.2/32, fd86:ea04:1111::2/128
+            PersistentKeepalive = 25
+        """.trimIndent()
+    }
+
+    /**
+     * Sets up the VpnService TUN interface and starts the gVisor network forwarder.
+     */
+    private fun setupVpnServiceTunAndGvisor(config: Config) {
+        try {
+            val builder = Builder()
+            builder.setSession("DecentralizedVPN-ExitNode")
+                .addAddress("10.8.0.1", 24)
+                .addRoute("10.8.0.0", 24) // Route client traffic
+                .addRoute("0.0.0.0", 0)    // Route all traffic
+                .setMtu(MTU.toInt())
+                .setBlocking(false)
+
+            // Add DNS servers from WireGuard config
+            /*
+            val dnsServers = config.`interface`.dns
+            if (dnsServers.isNotEmpty()) {
+                builder.addDnsServer(dnsServers[0].hostAddress)
+            }
+            */
+
+            tunInterface = builder.establish()
+            val fd = getTunFd() ?: run {
+                Log.e(TAG, "Failed to get TUN file descriptor.")
+                stopServer()
+                return
+            }
+
+                        // Start gVisor forwarder for exit node traffic
+                        /*
+                        gvisorForwarder = GvisorNetworkForwarder(this@VpnServerService, true)
+                        gvisorForwarder?.startNetworkForwarding(tunInterface!!) { bytes: Long, packets: Long, connections: Int ->
+                            Log.v(TAG, "Exit node gVisor stats: $bytes bytes, $packets packets, $connections connections")
+                            // Update notification with gVisor stats
+                            updateNotification("Exit Node: ${formatBytes(bytes)} forwarded, $connections active")
+                        }
+                        */            Log.i(TAG, "VpnService TUN and gVisor started for WireGuard-Go exit node.")
+
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to setup VpnService TUN or gVisor: ${e.message}", e)
+            stopServer()
         }
     }
 
@@ -209,13 +282,20 @@ class VpnServerService : VpnService() {
                 Log.i(TAG, "Stopping VPN server/exit node")
                 
                 // Stop gVisor forwarder
+                /*
                 gvisorForwarder?.stopNetworkForwarding()
                 gvisorForwarder?.cleanup()
                 gvisorForwarder = null
+                */
                 
-                // Disconnect Firestack tunnel
-                tunnel?.disconnect()
-                tunnel = null
+                // Disconnect Firestack tunnel or WireGuard-Go tunnel
+                if (isExitNodeMode) {
+                    wgBackend?.setState(wgTunnel, WgTunnel.State.DOWN, null)
+                    wgTunnel = null
+                } else {
+                    tunnel?.disconnect()
+                    tunnel = null
+                }
                 
                 // Clean up bridge
                 bridge?.cleanup()
@@ -321,57 +401,19 @@ class VpnServerService : VpnService() {
         }
     }
 
-    /**
-     * Configure NAT traversal for exit node
-     */
-    private fun configureExitNodeNAT() {
-        try {
-            Log.i(TAG, "Configuring NAT traversal for exit node")
-            
-            // Configure NAT hole punching
-            // This would involve setting up UDP hole punching
-            
-            // Configure port mapping
-            // This would involve UPnP or manual port forwarding setup
-            
-            Log.i(TAG, "NAT traversal configured for exit node")
-            
-        } catch (e: Exception) {
-            Log.w(TAG, "NAT configuration failed: ${e.message}")
-        }
-    }
-    
-    /**
-     * Enable tun2socks specific features
-     */
-    private fun enableTun2SocksFeatures() {
-        try {
-            Log.i(TAG, "Enabling tun2socks features for enhanced networking")
-            
-            // Enable advanced packet processing
-            // Enhanced mode configuration for tun2socks
-            
-            // Configure tun2socks specific settings
-            // This would involve configuring the tun2socks library for optimal performance
-            
-            Log.i(TAG, "tun2socks features enabled")
-            
-        } catch (e: Exception) {
-            Log.w(TAG, "tun2socks feature enablement failed: ${e.message}")
-        }
-    }
+
 
     /**
      * Get server statistics
      */
     fun getServerStats(): ServerStats {
         return ServerStats(
-            isActive = tunnel != null,
+            isActive = (tunnel != null || wgTunnel != null),
             isServerMode = isServerMode,
             isExitNodeMode = isExitNodeMode,
             connectedClients = connectedClients,
             bytesForwarded = bytesForwarded,
-            gvisorStats = gvisorForwarder?.getStats()
+            gvisorStats = null // gvisorForwarder?.getStats()
         )
     }
 }

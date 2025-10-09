@@ -72,7 +72,7 @@ class VpnServerManager(
     /**
      * Start exit node mode
      */
-    fun startExitNode(): Boolean {
+    fun startExitNode(clientPublicKey: String): Boolean {
         return try {
             Log.i(TAG, "Starting exit node mode")
             
@@ -83,6 +83,7 @@ class VpnServerManager(
             
             val intent = Intent(context, VpnServerService::class.java).apply {
                 action = VpnServerService.ACTION_START_EXIT_NODE
+                putExtra(VpnServerService.EXTRA_CLIENT_PUBLIC_KEY, clientPublicKey)
             }
             
             if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {

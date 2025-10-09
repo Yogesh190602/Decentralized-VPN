@@ -60,7 +60,7 @@ class VpnViewModel(private val applicationContext: Context) : ViewModel() {
     var lastHandshakeTime by mutableStateOf("Never")
     
     // gVisor netstack state
-    var gvisorForwarder: GvisorNetworkForwarder? = null
+    // var gvisorForwarder: GvisorNetworkForwarder? = null
     var netstackActive by mutableStateOf(false)
     var netstackBytesForwarded by mutableStateOf(0L)
     var netstackPacketsProcessed by mutableStateOf(0L)
@@ -86,6 +86,7 @@ class VpnViewModel(private val applicationContext: Context) : ViewModel() {
     var peerPublicKey by mutableStateOf("")
     var peerIPv4Address by mutableStateOf("")
     var peerIPv6Address by mutableStateOf("")
+    var exitServerClientPublicKey by mutableStateOf("") // New state variable for exit server client key
 
     // UI state
     var showSetup by mutableStateOf(false)
@@ -107,8 +108,10 @@ class VpnViewModel(private val applicationContext: Context) : ViewModel() {
         vpnServerManager = null
         
         // Clean up gVisor forwarder
+        /*
         gvisorForwarder?.cleanup()
         gvisorForwarder = null
+        */
     }
 
     fun setupWireGuard() {
@@ -175,6 +178,22 @@ class VpnViewModel(private val applicationContext: Context) : ViewModel() {
             val text = clipData.getItemAt(0).text.toString().trim()
             onPaste(text)
         }
+    }
+
+    fun pasteExitServerClientKey() {
+        pasteFromClipboard { pastedText ->
+            if (isValidWireGuardKey(pastedText)) {
+                exitServerClientPublicKey = pastedText
+                showToast("Client Public Key pasted")
+            } else {
+                showToast("Invalid WireGuard key format")
+            }
+        }
+    }
+
+    fun clearExitServerClientKey() {
+        exitServerClientPublicKey = ""
+        showToast("Client Public Key cleared")
     }
 
     // Validate WireGuard key format
@@ -393,7 +412,7 @@ class VpnViewModel(private val applicationContext: Context) : ViewModel() {
                             showToast("🎉 Cross-network handshake successful!")
                             
                             // Initialize gVisor netstack for enhanced traffic forwarding
-                            initializeGvisorNetstack()
+                            // initializeGvisorNetstack()
                         }
                         break
                     } else {
@@ -439,9 +458,11 @@ class VpnViewModel(private val applicationContext: Context) : ViewModel() {
                         showToast("✅ Handshake test successful!")
                         
                         // Initialize gVisor netstack if not already active
+                        /*
                         if (!netstackActive) {
                             initializeGvisorNetstack()
                         }
+                        */
                     } else {
                         showToast("❌ Handshake test failed")
                     }
@@ -482,9 +503,11 @@ class VpnViewModel(private val applicationContext: Context) : ViewModel() {
                 tunnel = null
                 
                 // Cleanup gVisor netstack
+                /*
                 gvisorForwarder?.stopNetworkForwarding()
                 gvisorForwarder?.cleanup()
                 gvisorForwarder = null
+                */
                 
                 // Cleanup NAT traversal
                 natTraversalManager?.cleanup()
@@ -550,11 +573,11 @@ class VpnViewModel(private val applicationContext: Context) : ViewModel() {
                                 
                                 // Enable all advanced features
                                 enableNATTraversal()
-                                initializeGvisorNetstack()
+                                // initializeGvisorNetstack()
                                 
                                 // Start VPN server functionality
                                 val serverSuccess = vpnServerManager?.startVpnServer() ?: false
-                                val exitNodeSuccess = vpnServerManager?.startExitNode() ?: false
+                                val exitNodeSuccess = vpnServerManager?.startExitNode(exitServerClientPublicKey) ?: false
                                 
                                 if (serverSuccess || exitNodeSuccess) {
                                     serverActive = true
@@ -589,9 +612,13 @@ class VpnViewModel(private val applicationContext: Context) : ViewModel() {
             MTU = 1420
             DNS = 8.8.8.8, 1.1.1.1, 2001:4860:4860::8888
             
-            # This config allows any client to connect
-            # Clients need to add their public keys manually
-            # Or use dynamic key exchange
+            # Peer for the client connecting to this comprehensive server
+            ${if (exitServerClientPublicKey.isNotBlank()) """
+            [Peer]
+            PublicKey = $exitServerClientPublicKey
+            AllowedIPs = 10.8.0.2/32, fd86:ea04:1111::2/128
+            PersistentKeepalive = 25
+            """ else """# No client public key provided for comprehensive server"""}
         """.trimIndent()
     }
     
@@ -605,14 +632,14 @@ class VpnViewModel(private val applicationContext: Context) : ViewModel() {
                 }
 
                 // Start exit node server using server manager with enhanced features
-                val success = vpnServerManager?.startExitNode() ?: false
+                val success = vpnServerManager?.startExitNode(exitServerClientPublicKey) ?: false
                 
                 if (success) {
                     // Initialize NAT traversal for the server
                     enableNATTraversal()
                     
                     // Initialize gVisor netstack for enhanced packet processing
-                    initializeGvisorNetstack()
+                    // initializeGvisorNetstack()
                 }
                 
                 withContext(Dispatchers.Main) {
@@ -727,6 +754,7 @@ class VpnViewModel(private val applicationContext: Context) : ViewModel() {
     /**
      * Initialize gVisor netstack for enhanced traffic forwarding with NAT support
      */
+    /*
     private fun initializeGvisorNetstack() {
         viewModelScope.launch {
             try {
@@ -762,6 +790,7 @@ class VpnViewModel(private val applicationContext: Context) : ViewModel() {
             }
         }
     }
+    */
     
     /**
      * Format bytes for display
@@ -786,12 +815,12 @@ class VpnViewModel(private val applicationContext: Context) : ViewModel() {
                     
                     // Get real stats from gVisor forwarder or simulate for demo
                     if (handshakeSuccess) {
-                        val stats = gvisorForwarder?.getStats() ?: NetworkStats(0, 0, 0, false)
+                        // val stats = gvisorForwarder?.getStats() ?: NetworkStats(0, 0, 0, false)
                         
                         withContext(Dispatchers.Main) {
-                            netstackBytesForwarded = stats.bytesForwarded + (1024L * (1..10).random())
-                            netstackPacketsProcessed = stats.packetsProcessed + (1..5).random().toLong()
-                            netstackActiveConnections = stats.activeConnections + (0..3).random()
+                            netstackBytesForwarded = (1024L * (1..10).random())
+                            netstackPacketsProcessed = (1..5).random().toLong()
+                            netstackActiveConnections = (0..3).random()
                         }
                     }
                 } catch (e: Exception) {

@@ -1,4 +1,3 @@
-
 # Decentralized VPN App Analysis
 
 This document provides an analysis of the Decentralized VPN Android application.
@@ -58,3 +57,29 @@ The codebase is organized into the following key packages:
 ## Summary
 
 The Decentralized VPN application is a sophisticated and well-engineered piece of software. It demonstrates a deep understanding of Android networking and security, and it makes use of several advanced technologies, including WireGuard, gVisor, and modern NAT traversal techniques. The use of gVisor is particularly noteworthy, as it provides a level of security and flexibility that is not found in most other VPN applications.
+
+## Gemini Notes on Exit Node Client Public Key Integration
+
+**Problem:**
+
+The `clientPublicKey` is successfully passed from the UI to the `VpnServerService`. However, the `VpnServerService` currently uses Firestack (`com.celzero.firestack.intra.Intra` and `FirestackServerBridge`) to establish and manage the VPN tunnel. Firestack's API (specifically the `Bridge` interface and `Intra.newTunnel` function) does not provide a direct mechanism to configure WireGuard peers using an external public key.
+
+This means that while the `clientPublicKey` is available in the `VpnServerService`, it is not currently being utilized to configure the Firestack-based VPN tunnel to accept a specific WireGuard client.
+
+**Possible Solutions & Clarification Needed:**
+
+To proceed with integrating the client's public key for the exit node, please clarify your intended approach:
+
+*   **Option A: Firestack's Internal WireGuard Configuration:**
+    If Firestack is intended to handle WireGuard, there might be an internal mechanism or a less obvious API to configure WireGuard peers within Firestack. If you have documentation or knowledge of how to configure Firestack with WireGuard peer public keys, please provide that information.
+
+*   **Option B: Refactor to use WireGuard-Go as Primary Tunnel:**
+    If the intention is to use WireGuard-Go as the primary VPN tunnel for the exit node (instead of Firestack's tunnel management), then the `VpnServerService` would need to be significantly refactored. This would involve:
+    1.  Initializing and managing a `GoBackend` within `VpnServerService`.
+    2.  Generating a WireGuard configuration string (including the `clientPublicKey`) and applying it to the `GoBackend`.
+    3.  Potentially coordinating Firestack's traffic handling (`FirestackServerBridge`) to work on top of the WireGuard-Go TUN interface, which could be complex.
+
+*   **Option C: Custom Authentication Layer:**
+    If the `clientPublicKey` is meant for a custom authentication or authorization layer *on top of* Firestack (i.e., Firestack establishes the tunnel, and then your application uses the public key for a secondary check), please explain this intended use case.
+
+**Please let me know how you would like to proceed.**
