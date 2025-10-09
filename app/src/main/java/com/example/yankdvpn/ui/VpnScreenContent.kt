@@ -133,13 +133,13 @@ fun ModeSelectionCard(onModeSelected: (String) -> Unit) {
 
             Spacer(modifier = Modifier.height(12.dp))
 
-            // Exit Node Server Mode
+            // Exit Node Server Mode with NAT Traversal
             Button(
                 onClick = { onModeSelected("exitserver") },
                 colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
                 modifier = Modifier.fillMaxWidth().height(48.dp)
             ) {
-                Text("🚀 EXIT NODE SERVER", fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                Text("🚀 EXIT NODE + NAT TRAVERSAL", fontSize = 16.sp, fontWeight = FontWeight.Bold)
             }
             
             Spacer(modifier = Modifier.height(8.dp))
@@ -258,14 +258,14 @@ fun ExitNodeSetup(viewModel: VpnViewModel) {
 
     Spacer(modifier = Modifier.height(16.dp))
 
-    // Start Exit Node Button
+    // Start Exit Node Button with NAT Traversal
     Button(
         onClick = { viewModel.startExitNode() },
         enabled = viewModel.peerPublicKey.isNotEmpty() && viewModel.isValidWireGuardKey(viewModel.peerPublicKey),
         colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondary),
         modifier = Modifier.fillMaxWidth().height(48.dp)
     ) {
-        Text("🌐 START EXIT NODE", fontSize = 16.sp, fontWeight = FontWeight.Bold)
+        Text("🌐 START EXIT NODE + NAT", fontSize = 16.sp, fontWeight = FontWeight.Bold)
     }
 
     if (viewModel.peerPublicKey.isEmpty()) {
@@ -398,8 +398,14 @@ fun StatusCard(viewModel: VpnViewModel, status: String) {
                 Spacer(modifier = Modifier.height(8.dp))
                 Text(
                     text = if (viewModel.handshakeSuccess) {
-                        if (viewModel.netstackActive) "✅ WireGuard-Go + gVisor Netstack - Advanced Traffic Forwarding!"
-                        else "✅ WireGuard-Go tunnel connected across networks!"
+                        when {
+                            viewModel.selectedMode == "exit" || viewModel.selectedMode == "exitserver" -> 
+                                "✅ Exit Node + NAT Traversal + gVisor Active!"
+                            viewModel.netstackActive -> 
+                                "✅ WireGuard-Go + gVisor Netstack - Advanced Traffic Forwarding!"
+                            else -> 
+                                "✅ WireGuard-Go tunnel connected across networks!"
+                        }
                     } else "⚠️ Tunnel UP but handshake failed - checking connectivity...",
                     fontSize = 12.sp,
                     color = if (viewModel.handshakeSuccess) MaterialTheme.colorScheme.primary
@@ -421,6 +427,12 @@ fun StatusCard(viewModel: VpnViewModel, status: String) {
                             Text("gVisor Netstack:", fontSize = 13.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.secondary)
                             Text("Data Forwarded: ${viewModel.formatBytes(viewModel.netstackBytesForwarded)}", fontSize = 11.sp)
                             Text("Packets: ${viewModel.netstackPacketsProcessed} | Connections: ${viewModel.netstackActiveConnections}", fontSize = 11.sp)
+                            
+                            if (viewModel.natTraversalActive) {
+                                Spacer(modifier = Modifier.height(6.dp))
+                                Text("NAT Traversal:", fontSize = 13.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.tertiary)
+                                Text("Type: ${viewModel.natType} | External: ${viewModel.externalIP}:${viewModel.externalPort}", fontSize = 11.sp)
+                            }
                         }
                     } else if (viewModel.selectedMode == "server" || viewModel.selectedMode == "exitserver") {
                         // Server mode status
@@ -449,6 +461,12 @@ fun StatusCard(viewModel: VpnViewModel, status: String) {
                             Text("gVisor Netstack:", fontSize = 13.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.secondary)
                             Text("Data Routed: ${viewModel.formatBytes(viewModel.netstackBytesForwarded)}", fontSize = 11.sp)
                             Text("Packets: ${viewModel.netstackPacketsProcessed} | Connections: ${viewModel.netstackActiveConnections}", fontSize = 11.sp)
+                            
+                            if (viewModel.natTraversalActive) {
+                                Spacer(modifier = Modifier.height(6.dp))
+                                Text("NAT Traversal:", fontSize = 13.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.tertiary)
+                                Text("Connected via: ${viewModel.natType}", fontSize = 11.sp)
+                            }
                         }
                     }
 
@@ -516,11 +534,12 @@ fun ExitServerSetup(viewModel: VpnViewModel) {
     // Exit server configuration info
     Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)) {
         Column(modifier = Modifier.padding(12.dp)) {
-            Text("Exit Server Settings:", fontSize = 13.sp, fontWeight = FontWeight.Bold)
+            Text("Exit Server + NAT Settings:", fontSize = 13.sp, fontWeight = FontWeight.Bold)
             Text("• Network: 10.8.0.0/24", fontSize = 11.sp)
             Text("• Server IP: 10.8.0.1", fontSize = 11.sp)
             Text("• WireGuard Port: 51820", fontSize = 11.sp)
-            Text("• Features: Internet routing, NAT traversal", fontSize = 11.sp)
+            Text("• NAT: STUN/UPnP/Hole punching", fontSize = 11.sp)
+            Text("• tun2socks: gVisor netstack", fontSize = 11.sp)
         }
     }
 
@@ -537,7 +556,7 @@ fun ExitServerSetup(viewModel: VpnViewModel) {
 
     Spacer(modifier = Modifier.height(8.dp))
     Text(
-        "Starts a Firestack-based exit node server for internet traffic routing",
+        "Starts a Firestack-based exit node with NAT traversal and tun2socks integration",
         fontSize = 11.sp,
         color = MaterialTheme.colorScheme.onSurfaceVariant
     )
